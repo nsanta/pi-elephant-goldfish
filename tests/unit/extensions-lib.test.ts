@@ -933,6 +933,10 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
 describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", () => {
   const BASE_ARGV = ["--print", "--no-session", "--tools", "read,grep,find,ls"];
   const savedPath = process.env.PATH;
+  const savedArtifactEnv = {
+    EGM_ARTIFACT_DIR: process.env.EGM_ARTIFACT_DIR,
+    EGM_ARTIFACT_LAYOUT: process.env.EGM_ARTIFACT_LAYOUT,
+  };
   let execute: (
     params: Record<string, unknown>,
     toolCallId: string,
@@ -954,6 +958,9 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
 
   beforeEach(() => {
     spawnedArgv.length = 0;
+    // Keep the report inside the temp workspace whatever the shell has set.
+    delete process.env.EGM_ARTIFACT_DIR;
+    delete process.env.EGM_ARTIFACT_LAYOUT;
     workspace = mkdtempSync(path.join(os.tmpdir(), "egm-goldfish-"));
     writeFileSync(path.join(workspace, "design.md"), "# Design\n");
   });
@@ -961,6 +968,10 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
   afterEach(() => {
     rmSync(workspace, { recursive: true, force: true });
     process.env.PATH = savedPath;
+    for (const [name, value] of Object.entries(savedArtifactEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   });
 
   function run(params: Record<string, unknown>) {
