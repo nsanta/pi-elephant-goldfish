@@ -23,6 +23,8 @@ import {
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
 
 const CHILD_TOOLS = "read,grep,find,ls";
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 const STDERR_TAIL_CHARS = 500;
 const KILL_ESCALATION_MS = 5_000;
 
@@ -79,6 +81,18 @@ const GoldfishParams = Type.Object({
     Type.String({
       description:
       "Feature slug for the structured artifact layout (kebab-cased; e.g. the design's short name). Structured mode (the default) writes the report to <artifact-dir>/egm/<slug>/; ignored in flat mode.",
+    }),
+  ),
+  thinking: Type.Optional(
+    Type.Union(THINKING_LEVELS.map((level) => Type.Literal(level)), {
+      description:
+        "Thinking level for every reviewer child, passed as `--thinking <level>`: one of off, minimal, low, medium, high, xhigh, max. Omit to make each child inherit the calling session's thinking level. Higher levels cost many more tokens and minutes; see README > Configuration for the measurement.",
+    }),
+  ),
+  model: Type.Optional(
+    Type.String({
+      description:
+        "Model every reviewer child runs on, passed as `--model <value>`: `provider/id` or any model pattern pi resolves. A `:<thinking>` suffix keeps pi's own shorthand meaning; an explicit `thinking` argument still wins. Omit to use the session's model. An unknown model surfaces as that reviewer's `error` status.",
     }),
   ),
 });
@@ -143,6 +157,10 @@ interface ChildResult {
  * Run one `pi --print` reviewer child. Resolves (never rejects); failures are
  * encoded in `status`. Kills the child on timeout (SIGTERM then SIGKILL after
  * 5s) and on outer abort.
+ *
+ * `thinking` and `model` become `--thinking <level>` / `--model <value>` when
+ * set (in that order, after the tools flag, before the prompt); when unset the
+ * child inherits the calling session's settings.
  */
 function runGoldfishChild(
   piBinary: string,
@@ -150,6 +168,7 @@ function runGoldfishChild(
   workspaceRoot: string,
   timeoutMs: number,
   signal: AbortSignal | undefined,
+  childOptions: { thinking?: ThinkingLevel; model?: string } = {},
 ): Promise<ChildResult> {
   return new Promise((resolve) => {
     let settled = false;
@@ -157,7 +176,16 @@ function runGoldfishChild(
     let stdout = "";
     let stderr = "";
 
-    const child = spawn(piBinary, ["--print", "--no-session", "--tools", CHILD_TOOLS, prompt], {
+    const argv = ["--print", "--no-session", "--tools", CHILD_TOOLS];
+    if (childOptions.thinking) {
+      argv.push("--thinking", childOptions.thinking);
+    }
+    if (childOptions.model) {
+      argv.push("--model", childOptions.model);
+    }
+    argv.push(prompt);
+
+    const child = spawn(piBinary, argv, {
       cwd: workspaceRoot,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -343,6 +371,16 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
         requestedStandards.set(reviewerName, resolveStandard(standardName, workspaceRoot));
       }
 
+      // pi only warns on an invalid `--thinking` and runs at its default, so the
+      // level is checked here, before `pi` is located or any child is spawned.
+      if (params.thinking !== undefined && !THINKING_LEVELS.includes(params.thinking)) {
+        throw new Error(
+          `Invalid egm_goldfish thinking level "${String(params.thinking)}". Valid levels: ${THINKING_LEVELS.join(", ")}.`,
+        );
+      }
+      const thinking = params.thinking;
+      const model = params.model?.trim() || undefined;
+
       const piBinary = findPiBinary();
       if (!piBinary) {
         throw new Error(PI_UNAVAILABLE_GUIDANCE);
@@ -393,6 +431,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
             workspaceRoot,
             timeoutMs,
             signal,
+            { thinking, model },
           );
           outcomes[index] = { reviewer: plan.reviewer, standard: plan.standard, ...result };
         }
