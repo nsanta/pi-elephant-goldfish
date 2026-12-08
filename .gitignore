@@ -4,3 +4,6 @@
 # Local Pi runtime state
 node_modules/
 dist/
+/factory/jobs/
+/.worktrees/
+/factory/egm/
