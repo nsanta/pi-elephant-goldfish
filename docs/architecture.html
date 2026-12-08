@@ -284,7 +284,9 @@
 │   └───────────────────────────────────────────────────────┘     │
 │                                                                 │
 │   spawn("pi", ["--print","--no-session",                        │
-│                "--tools","read,grep,find,ls", prompt])          │
+│                "--tools","read,grep,find,ls",                   │
+│                "--thinking","<level>", "--model","<id>",        │
+│                prompt])  (both flags optional, in this order)   │
 │        cwd = workspace, stdout/stderr piped                     │
 │        timeout EGM_GOLDFISH_TIMEOUT_MS (default 900000 ms)      │
 │        on timeout/abort: SIGTERM → SIGKILL after 5s             │
