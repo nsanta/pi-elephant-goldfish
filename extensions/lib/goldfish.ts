@@ -5,7 +5,8 @@
  * to read-only tools, collects their findings, tallies severities
  * deterministically, and writes a consolidated report file (artifact-first:
  * the tool result only carries the report path and a summary, never the full
- * report content).
+ * report content). A child that dies on a provider rate limit is rerun once,
+ * alone, after `EGM_GOLDFISH_RETRY_BACKOFF_MS` (see goldfish-review.ts).
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
@@ -16,10 +17,19 @@ import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
   getGoldfishMaxConcurrent,
+  getGoldfishRetryBackoffMs,
   getGoldfishTimeoutMs,
   nextAvailableReportPath,
   resolveArtifactPath,
 } from "./artifact-dir.ts";
+import {
+  buildAllFailedMessage,
+  buildGoldfishReport,
+  buildToolResultText,
+  runReviewerBatch,
+  type GoldfishChildResult,
+  type ReviewerStatus,
+} from "./goldfish-review.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
 
 const CHILD_TOOLS = "read,grep,find,ls";
@@ -83,18 +93,6 @@ const GoldfishParams = Type.Object({
   ),
 });
 
-type ReviewerStatus = "ok" | "timeout" | "error";
-
-interface ChildOutcome {
-  reviewer: ResolvedResource;
-  standard?: ResolvedResource;
-  status: ReviewerStatus;
-  stdout: string;
-  stderrTail?: string;
-  exitCode?: number | null;
-  errorMessage?: string;
-}
-
 /** Locate an executable `pi` on PATH; null when unresolvable. */
 function findPiBinary(): string | null {
   const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
@@ -131,14 +129,6 @@ function killChildEscalating(child: ReturnType<typeof spawn>): void {
   child.once("close", () => clearTimeout(escalation));
 }
 
-interface ChildResult {
-  status: ReviewerStatus;
-  stdout: string;
-  stderrTail?: string;
-  exitCode?: number | null;
-  errorMessage?: string;
-}
-
 /**
  * Run one `pi --print` reviewer child. Resolves (never rejects); failures are
  * encoded in `status`. Kills the child on timeout (SIGTERM then SIGKILL after
@@ -150,7 +140,7 @@ function runGoldfishChild(
   workspaceRoot: string,
   timeoutMs: number,
   signal: AbortSignal | undefined,
-): Promise<ChildResult> {
+): Promise<GoldfishChildResult> {
   return new Promise((resolve) => {
     let settled = false;
     let timedOut = false;
@@ -171,6 +161,7 @@ function runGoldfishChild(
       resolve({
         status,
         stdout,
+        stderr,
         stderrTail: stderr ? stderr.slice(-STDERR_TAIL_CHARS) : undefined,
         exitCode: child.exitCode,
         errorMessage,
@@ -274,53 +265,6 @@ function tallySeverities(text: string): { blocker: number; major: number; nit: n
   return tally;
 }
 
-function buildReport(options: {
-  targetFile: string;
-  range?: string;
-  mode: string;
-  semanticTarget?: string;
-  outcomes: ChildOutcome[];
-}): string {
-  const lines: string[] = [];
-  lines.push("# Goldfish Review Report");
-  lines.push("");
-  lines.push(`- Target: ${options.targetFile}`);
-  lines.push(`- Range: ${options.range ?? "full file"}`);
-  lines.push(`- Mode: ${options.mode}`);
-  lines.push(`- Date: ${new Date().toISOString()}`);
-  if (options.semanticTarget) {
-    lines.push(`- Semantic target: ${options.semanticTarget}`);
-  }
-  lines.push("- Reviewers:");
-  for (const outcome of options.outcomes) {
-    const standardNote = outcome.standard ? ` (standard: ${outcome.standard.canonicalName})` : "";
-    lines.push(`  - ${outcome.reviewer.canonicalName} (${outcome.status})${standardNote}`);
-  }
-  lines.push("");
-  for (const outcome of options.outcomes) {
-    lines.push(`## ${outcome.reviewer.canonicalName} (${outcome.status})`);
-    lines.push("");
-    lines.push(outcome.stdout.trim().length > 0 ? outcome.stdout.trimEnd() : "(no output)");
-    if (outcome.status !== "ok") {
-      if (outcome.stderrTail) {
-        lines.push("");
-        lines.push("(stderr tail)");
-        lines.push(outcome.stderrTail);
-      }
-      if (outcome.errorMessage) {
-        lines.push("");
-        lines.push(`(error: ${outcome.errorMessage})`);
-      }
-    }
-    lines.push("");
-  }
-  return lines.join("\n");
-}
-
-function singleLine(text: string | undefined): string {
-  return (text ?? "").replace(/\s+/g, " ").trim();
-}
-
 /**
  * Register the `egm_goldfish` tool. Runs reviewer children with bounded
  * concurrency (`EGM_GOLDFISH_MAX_CONCURRENT`, default 3) and per-child timeout
@@ -359,6 +303,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
 
       const timeoutMs = getGoldfishTimeoutMs();
       const concurrency = getGoldfishMaxConcurrent();
+      const backoffMs = getGoldfishRetryBackoffMs();
 
       interface PlannedReviewer {
         reviewer: ResolvedResource;
@@ -380,37 +325,26 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
         return { reviewer, standard, prompt };
       });
 
-      // Bounded-concurrency fan-out.
-      const outcomes: ChildOutcome[] = [];
-      let nextIndex = 0;
-      const workers = Array.from({ length: Math.min(concurrency, planned.length) }, async () => {
-        while (nextIndex < planned.length) {
-          const index = nextIndex++;
-          const plan = planned[index];
-          const result = await runGoldfishChild(
-            piBinary,
-            plan.prompt,
-            workspaceRoot,
-            timeoutMs,
-            signal,
-          );
-          outcomes[index] = { reviewer: plan.reviewer, standard: plan.standard, ...result };
-        }
+      // Bounded-concurrency fan-out, then one lone retry per rate-limited reviewer.
+      const results = await runReviewerBatch({
+        plans: planned,
+        run: (plan) => runGoldfishChild(piBinary, plan.prompt, workspaceRoot, timeoutMs, signal),
+        concurrency,
+        backoffMs,
+        wait: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+        signal,
       });
-      await Promise.all(workers);
       signal?.throwIfAborted();
+      const outcomes = results.map((result, index) => ({
+        reviewer: planned[index].reviewer,
+        standard: planned[index].standard,
+        ...result,
+      }));
 
       const okCount = outcomes.filter((o) => o.status === "ok").length;
-      const failedOutcomes = outcomes.filter((o) => o.status !== "ok");
 
       if (okCount === 0) {
-        const tails = outcomes
-          .map(
-            (o) =>
-              `${o.reviewer.canonicalName} (${o.status}): ${singleLine(o.errorMessage) || singleLine(o.stderrTail) || "no output"}`,
-          )
-          .join("\n");
-        throw new Error(`All ${outcomes.length} egm_goldfish reviewers failed.\n${tails}`);
+        throw new Error(buildAllFailedMessage(outcomes));
       }
 
       // Severity tally over every captured stdout (deterministic; no dedupe).
@@ -443,7 +377,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
           const unique = nextAvailableReportPath(path.dirname(targetPath), path.basename(targetPath));
           await writeFile(
             unique,
-            buildReport({
+            buildGoldfishReport({
               targetFile,
               range: params.range,
               mode,
@@ -456,24 +390,19 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
         },
       );
 
-      const contentLines = [
-        `Findings written to ${reportPath}. Reviewers: ${okCount} ok, ${failedOutcomes.length} failed. Findings tally: ${total.blocker} Blocker, ${total.major} Major, ${total.nit} Nit.`,
-      ];
-      for (const failed of failedOutcomes) {
-        const detail =
-          singleLine(failed.errorMessage) || singleLine(failed.stderrTail) || "no stderr captured";
-        contentLines.push(
-          `Reviewer ${failed.reviewer.canonicalName}: ${failed.status} — ${detail}`,
-        );
-      }
-
       return {
-        content: [{ type: "text", text: contentLines.join("\n") }],
+        content: [
+          {
+            type: "text",
+            text: buildToolResultText({ reportPath, okCount, outcomes, tally: total }),
+          },
+        ],
         details: {
           reportPath,
           reviewers: outcomes.map((outcome, index) => ({
             reviewer: outcome.reviewer.canonicalName,
             status: outcome.status,
+            retried: outcome.retried,
             blocker: perReviewerTally[index].blocker,
             major: perReviewerTally[index].major,
             nit: perReviewerTally[index].nit,

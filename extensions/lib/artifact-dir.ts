@@ -27,6 +27,7 @@ const LAYOUT_MARKER = /^EGM artifact layout:\s*(\S+)\s*$/im;
 const MARKER_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
 const DEFAULT_TIMEOUT_MS = 900_000;
 const DEFAULT_MAX_CONCURRENT = 3;
+const DEFAULT_RETRY_BACKOFF_MS = 30_000;
 const EGM_TREE_ROOT = "egm";
 const BOOTSTRAP_TREE_DIR = "bootstrap";
 const DEFAULT_SLUG = "design";
@@ -173,6 +174,15 @@ export function getGoldfishMaxConcurrent(): number {
   const raw = Number(process.env.EGM_GOLDFISH_MAX_CONCURRENT);
   if (!Number.isFinite(raw) || raw < 1) {
     return DEFAULT_MAX_CONCURRENT;
+  }
+  return Math.max(1, Math.floor(raw));
+}
+
+/** Wait before a Goldfish reviewer retry in ms (`EGM_GOLDFISH_RETRY_BACKOFF_MS`, default 30000, clamped >= 1). */
+export function getGoldfishRetryBackoffMs(): number {
+  const raw = Number(process.env.EGM_GOLDFISH_RETRY_BACKOFF_MS);
+  if (!Number.isFinite(raw) || raw < 1) {
+    return DEFAULT_RETRY_BACKOFF_MS;
   }
   return Math.max(1, Math.floor(raw));
 }
