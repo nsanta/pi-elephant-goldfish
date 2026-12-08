@@ -4,8 +4,9 @@
  * Spawns `pi -e . --print` (dev install of this package) with a prompt that
  * drives the egm_goldfish tool: a single zoom_out reviewer over the read-only
  * fixture scripts/fixtures/sample-design.md, with the report written into a
- * temp artifact directory (EGM_ARTIFACT_DIR). Asserts exit 0 and that the
- * report file exists and contains at least one `Severity:` line.
+ * temp artifact directory (EGM_ARTIFACT_DIR). Asserts exit 0, that the
+ * report file exists and contains at least one `Severity:` line, and that the
+ * report's `Reviewers:` list carries a `Usage:` line for the reviewer.
  *
  * Env-gated: SKIPPED unless EGM_E2E is set (uses the account's model quota and
  * takes minutes of wall time).
@@ -38,7 +39,7 @@ const PROMPT = [
 
 describe.skipIf(!process.env.EGM_E2E)("real Goldfish reviewer (env-gated: EGM_E2E)", () => {
   it(
-    "zoom_out over the sample-design fixture produces a report with at least one Severity line",
+    "zoom_out over the sample-design fixture produces a report with a Severity line and a Usage line",
     () => {
       const artifactDir = mkdtempSync(path.join(os.tmpdir(), "egm-e2e-artifacts-"));
       try {
@@ -71,6 +72,10 @@ describe.skipIf(!process.env.EGM_E2E)("real Goldfish reviewer (env-gated: EGM_E2
         const report = readFileSync(path.join(reportDir, reports[0]), "utf8");
         expect(report).toContain("Goldfish Review Report");
         expect(report).toMatch(/Severity:\s*(Blocker|Major|Nit)/);
+        // The reviewer's own `Reviewers:` list line names it with its usage.
+        expect(report).toMatch(
+          /^ {2}- zoom_out \(ok\).* — Usage: [1-9]\d* calls, \d+ in, \d+ cache, \d+ out, \d+ s, model [^,\s]+/m,
+        );
       } finally {
         rmSync(artifactDir, { recursive: true, force: true });
       }
