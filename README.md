@@ -129,6 +129,7 @@ From a project directory with the package loaded:
 | `EGM_ARTIFACT_DIR` | working directory | Artifact root directory. Also settable via an `EGM artifact directory: <path>` line in `AGENTS.md`. |
 | `EGM_GOLDFISH_TIMEOUT_MS` | `900000` | Timeout for each spawned Goldfish reviewer child. |
 | `EGM_GOLDFISH_MAX_CONCURRENT` | `3` | Maximum number of Goldfish children running at once. |
+| `EGM_GOLDFISH_RETRY_BACKOFF_MS` | `30000` | Wait before `egm_goldfish` reruns a reviewer child that died on a provider rate limit (one retry, run alone). Values below 1 fall back to the default. |
 | `EGM_BOOTSTRAP_TIMEOUT_MS` | `900000` | Timeout for each spawned bootstrap worker child. |
 | `EGM_BOOTSTRAP_MAX_CONCURRENT` | `3` | Maximum number of bootstrap workers running at once. |
 
