@@ -20,9 +20,17 @@ import {
   nextAvailableReportPath,
   resolveArtifactPath,
 } from "./artifact-dir.ts";
+import {
+  buildChildArgs,
+  formatReviewerLabel,
+  readMarker,
+  resolveToolArgs,
+  stripMarkerLines,
+  type NormalizedToolArgs,
+  type ToolCallCount,
+} from "./goldfish-args.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
 
-const CHILD_TOOLS = "read,grep,find,ls";
 const STDERR_TAIL_CHARS = 500;
 const KILL_ESCALATION_MS = 5_000;
 
@@ -62,6 +70,19 @@ const GoldfishParams = Type.Object({
       description: "Baseline reading list (file paths) each reviewer reads before judging.",
     }),
   ),
+  tools: Type.Optional(
+    Type.String({
+      description:
+        'Comma-separated subset of read,grep,find,ls the reviewer children may use, e.g. "read". Can only narrow: any other name is rejected. Default: read,grep,find,ls.',
+    }),
+  ),
+  maxToolCalls: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      description:
+        "Maximum tool calls each reviewer child may execute. At the cap, further calls are refused and the child is told to write its findings from what it has read. Default: 40.",
+    }),
+  ),
   mode: Type.Optional(
     Type.Union([Type.Literal("review"), Type.Literal("brainstorm")], {
       default: "review",
@@ -93,6 +114,8 @@ interface ChildOutcome {
   stderrTail?: string;
   exitCode?: number | null;
   errorMessage?: string;
+  /** Executed tool calls and whether the cap was reached (count null when unknown). */
+  calls: ToolCallCount;
 }
 
 /** Locate an executable `pi` on PATH; null when unresolvable. */
@@ -137,6 +160,7 @@ interface ChildResult {
   stderrTail?: string;
   exitCode?: number | null;
   errorMessage?: string;
+  calls: ToolCallCount;
 }
 
 /**
@@ -147,6 +171,7 @@ interface ChildResult {
 function runGoldfishChild(
   piBinary: string,
   prompt: string,
+  toolArgs: NormalizedToolArgs,
   workspaceRoot: string,
   timeoutMs: number,
   signal: AbortSignal | undefined,
@@ -157,7 +182,7 @@ function runGoldfishChild(
     let stdout = "";
     let stderr = "";
 
-    const child = spawn(piBinary, ["--print", "--no-session", "--tools", CHILD_TOOLS, prompt], {
+    const child = spawn(piBinary, buildChildArgs(toolArgs, prompt), {
       cwd: workspaceRoot,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -168,12 +193,15 @@ function runGoldfishChild(
       settled = true;
       clearTimeout(timeout);
       signal?.removeEventListener("abort", onOuterAbort);
+      // The call count comes from the guard's stderr markers only; stdout stays the findings.
+      const withoutMarkers = stripMarkerLines(stderr);
       resolve({
         status,
         stdout,
-        stderrTail: stderr ? stderr.slice(-STDERR_TAIL_CHARS) : undefined,
+        stderrTail: withoutMarkers ? withoutMarkers.slice(-STDERR_TAIL_CHARS) : undefined,
         exitCode: child.exitCode,
         errorMessage,
+        calls: readMarker(stderr),
       });
     };
 
@@ -294,11 +322,15 @@ function buildReport(options: {
   lines.push("- Reviewers:");
   for (const outcome of options.outcomes) {
     const standardNote = outcome.standard ? ` (standard: ${outcome.standard.canonicalName})` : "";
-    lines.push(`  - ${outcome.reviewer.canonicalName} (${outcome.status})${standardNote}`);
+    lines.push(
+      `  - ${formatReviewerLabel(outcome.reviewer.canonicalName, outcome.status, outcome.calls)}${standardNote}`,
+    );
   }
   lines.push("");
   for (const outcome of options.outcomes) {
-    lines.push(`## ${outcome.reviewer.canonicalName} (${outcome.status})`);
+    lines.push(
+      `## ${formatReviewerLabel(outcome.reviewer.canonicalName, outcome.status, outcome.calls)}`,
+    );
     lines.push("");
     lines.push(outcome.stdout.trim().length > 0 ? outcome.stdout.trimEnd() : "(no output)");
     if (outcome.status !== "ok") {
@@ -335,6 +367,10 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
     parameters: GoldfishParams,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const workspaceRoot = ctx.cwd;
+
+      // Validate the narrowing arguments first: before any reviewer or standard
+      // is resolved, before the pi lookup and before any child is spawned.
+      const toolArgs = resolveToolArgs(params);
 
       // Fail fast on unresolvable reviewers/standards before spawning anything.
       const requestedStandards = new Map<string, ResolvedResource>();
@@ -390,6 +426,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
           const result = await runGoldfishChild(
             piBinary,
             plan.prompt,
+            toolArgs,
             workspaceRoot,
             timeoutMs,
             signal,
@@ -477,6 +514,8 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
             blocker: perReviewerTally[index].blocker,
             major: perReviewerTally[index].major,
             nit: perReviewerTally[index].nit,
+            toolCalls: outcome.calls.toolCalls,
+            capReached: outcome.calls.capReached,
           })),
         },
       };

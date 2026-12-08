@@ -5,7 +5,9 @@
  * drives the egm_goldfish tool: a single zoom_out reviewer over the read-only
  * fixture scripts/fixtures/sample-design.md, with the report written into a
  * temp artifact directory (EGM_ARTIFACT_DIR). Asserts exit 0 and that the
- * report file exists and contains at least one `Severity:` line.
+ * report file exists, contains at least one `Severity:` line, and shows the
+ * reviewer's tool-call count on its per-reviewer lines (the child's tool-call
+ * guard).
  *
  * Env-gated: SKIPPED unless EGM_E2E is set (uses the account's model quota and
  * takes minutes of wall time).
@@ -71,6 +73,11 @@ describe.skipIf(!process.env.EGM_E2E)("real Goldfish reviewer (env-gated: EGM_E2
         const report = readFileSync(path.join(reportDir, reports[0]), "utf8");
         expect(report).toContain("Goldfish Review Report");
         expect(report).toMatch(/Severity:\s*(Blocker|Major|Nit)/);
+        // The tool-call guard in the child reports the reviewer's executed tool
+        // calls on every per-reviewer line; the marker lines stay off the report.
+        expect(report).toMatch(/^  - zoom_out \(ok, \d+ tool calls/m);
+        expect(report).toMatch(/^## zoom_out \(ok, \d+ tool calls/m);
+        expect(report).not.toContain("[egm-goldfish]");
       } finally {
         rmSync(artifactDir, { recursive: true, force: true });
       }

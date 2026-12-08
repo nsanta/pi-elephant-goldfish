@@ -4,15 +4,18 @@
  * - paths.ts (resolvePersona/resolveStandard) and artifact-dir.ts
  *   (resolveArtifactDir) and commands.ts (stripFrontmatter/buildCommandPayload)
  *   import only node builtins at runtime: they run unconditionally.
+ * - goldfish.ts's argument handling and tool-call guard have their own files,
+ *   tests/unit/goldfish-args.test.ts and tests/unit/goldfish-guard.test.ts,
+ *   which need no host package either.
  * - bootstrap.ts value-imports `typebox`, so its tests are gated with
  *   describe.skipIf(!hostResolved): when the local pi installation cannot be
  *   resolved (see vitest.config.ts), the aliases are unset and importing the
  *   module would fail.
  *
- * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt and
- * tallySeverities are module-private and extensions/** is outside this test
- * suite's authorized edit surfaces, so they cannot be imported here. They are
- * exercised indirectly by the env-gated integration suite instead.
+ * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt,
+ * tallySeverities and buildReport are module-private and goldfish.ts
+ * value-imports `typebox`, so no unit test imports it. They are exercised
+ * indirectly by the env-gated integration suite instead.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
