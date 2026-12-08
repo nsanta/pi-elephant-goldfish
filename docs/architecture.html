@@ -284,10 +284,16 @@
 │   └───────────────────────────────────────────────────────┘     │
 │                                                                 │
 │   spawn("pi", ["--print","--no-session",                        │
-│                "--tools","read,grep,find,ls", prompt])          │
+│                "--tools", tools || "read,grep,find,ls",         │
+│                "-e", goldfish-guard.ts,                         │
+│                "--egm-goldfish-max-tool-calls", maxToolCalls,   │
+│                prompt])                                         │
 │        cwd = workspace, stdout/stderr piped                     │
 │        timeout EGM_GOLDFISH_TIMEOUT_MS (default 900000 ms)      │
 │        on timeout/abort: SIGTERM → SIGKILL after 5s             │
+│        tool-call guard (maxToolCalls, default 40): at the cap   │
+│        the next call is refused and the child is told to        │
+│        write its findings; it is not killed                     │
 └─────────────────────────────────────────────────────────────────┘
         │
         ▼
@@ -317,6 +323,17 @@ findings are never returned in the tool result.</code></pre>
       encoded as <code>timeout</code>/<code>error</code> in the consolidated report (with a stderr tail);
       the tool only throws when <strong>all</strong> reviewers failed, so one flaky child never
       discards the others' findings.</p>
+
+      <p>Narrowing and bounding: the caller can pass <code>tools</code> to narrow each child to a
+      subset of <code>read,grep,find,ls</code> (anything wider is rejected before a child is spawned) and
+      <code>maxToolCalls</code> (default <code>40</code>) to bound its tool calls. The guard is a small
+      extension of this package, loaded into the child with <code>-e</code> and registering no tool;
+      it counts executed calls and, at the cap, refuses the next one with a message only the model
+      sees, telling it to write its findings now. The child is then not killed the way a timeout kills
+      it. After each call the guard writes one marker line to the child's stderr; the parent reads the
+      last one for the reviewer's call count and <code>cap reached</code> mark, which appear on the
+      report's per-reviewer lines. The markers are stripped from the stderr tail and never touch
+      stdout, which stays the findings.</p>
 
       <h2>5. Human gates (<code>egm_ask</code>)</h2>
 
