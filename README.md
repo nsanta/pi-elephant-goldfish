@@ -132,6 +132,14 @@ From a project directory with the package loaded:
 | `EGM_BOOTSTRAP_TIMEOUT_MS` | `900000` | Timeout for each spawned bootstrap worker child. |
 | `EGM_BOOTSTRAP_MAX_CONCURRENT` | `3` | Maximum number of bootstrap workers running at once. |
 
+**`egm_goldfish` `async` (optional argument, default `false`).** With `async: true` the call
+returns at once with a handle, the report path and the pending reviewers; the reviewers keep
+running in the background. When they finish, the session is woken with one message (`Goldfish
+review <handle> finished.`) carrying the report path, `Reviewers: N ok, M failed`, the findings
+tally, the failed reviewers and the handle. Timeouts and aborts are reported as in a blocking
+call. The review is killed without a wake when you quit, reload or switch session. In `print`
+and `json` sessions the review runs synchronously instead (the session ends with the turn).
+
 `EGM artifact directory:` in `AGENTS.md` — the upstream convention works unchanged: if the
 project's `AGENTS.md` contains a line `EGM artifact directory: .dev/docs`, EGM writes its
 artifacts there instead of the working directory.

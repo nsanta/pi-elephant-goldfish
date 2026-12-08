@@ -6,10 +6,15 @@
  * deterministically, and writes a consolidated report file (artifact-first:
  * the tool result only carries the report path and a summary, never the full
  * report content).
+ *
+ * With `async: true` in a `tui`/`rpc` session the call reserves the report
+ * path, runs the same fan-out in the background and returns a handle at once;
+ * when the last child exits the pass writes the report and wakes the session
+ * with one message (goldfish-async.ts holds the pure shaping).
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { accessSync, constants } from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
@@ -20,7 +25,23 @@ import {
   nextAvailableReportPath,
   resolveArtifactPath,
 } from "./artifact-dir.ts";
+import {
+  buildAllFailedText,
+  buildAsyncStartedResult,
+  buildOneShotNotice,
+  buildSummaryLines,
+  combineSignals,
+  completePass,
+  countOk,
+  createGoldfishHandle,
+  type InFlightPass,
+  PassRegistry,
+  type ReviewerOutcome,
+  reserveReportPath,
+  runsAsync,
+} from "./goldfish-async.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
+import { runPool } from "./worker-run.ts";
 
 const CHILD_TOOLS = "read,grep,find,ls";
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -95,6 +116,13 @@ const GoldfishParams = Type.Object({
         "Model every reviewer child runs on, passed as `--model <value>`: `provider/id` or any model pattern pi resolves. A `:<thinking>` suffix keeps pi's own shorthand meaning; an explicit `thinking` argument still wins. Omit to use the session's model. An unknown model surfaces as that reviewer's `error` status.",
     }),
   ),
+  async: Type.Optional(
+    Type.Boolean({
+      default: false,
+      description:
+        "Return at once with a handle and the report path, and wake the session with the result when the reviewers finish (synchronous in print/json sessions).",
+    }),
+  ),
 });
 
 type ReviewerStatus = "ok" | "timeout" | "error";
@@ -107,6 +135,20 @@ interface ChildOutcome {
   stderrTail?: string;
   exitCode?: number | null;
   errorMessage?: string;
+}
+
+/** In-flight async passes of this process; nothing here is persisted. */
+const inFlightPasses = new PassRegistry();
+
+/** Child outcomes reduced to canonical reviewer names (what the shared shaping takes). */
+function toReviewerOutcomes(outcomes: ChildOutcome[]): ReviewerOutcome[] {
+  return outcomes.map((outcome) => ({
+    reviewer: outcome.reviewer.canonicalName,
+    status: outcome.status,
+    stdout: outcome.stdout,
+    stderrTail: outcome.stderrTail,
+    errorMessage: outcome.errorMessage,
+  }));
 }
 
 /** Locate an executable `pi` on PATH; null when unresolvable. */
@@ -289,19 +331,6 @@ function buildChildPrompt(options: {
   return lines.join("\n");
 }
 
-/** Deterministic severity tally: count `Severity: <level>` markers in one report. */
-function tallySeverities(text: string): { blocker: number; major: number; nit: number } {
-  const tally = { blocker: 0, major: 0, nit: 0 };
-  const pattern = /^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?[ \t]*severity:[ \t]*(blocker|major|nit)\b/gim;
-  for (const match of text.matchAll(pattern)) {
-    const level = match[1]?.toLowerCase();
-    if (level === "blocker" || level === "major" || level === "nit") {
-      tally[level] += 1;
-    }
-  }
-  return tally;
-}
-
 function buildReport(options: {
   targetFile: string;
   range?: string;
@@ -345,21 +374,20 @@ function buildReport(options: {
   return lines.join("\n");
 }
 
-function singleLine(text: string | undefined): string {
-  return (text ?? "").replace(/\s+/g, " ").trim();
-}
-
 /**
  * Register the `egm_goldfish` tool. Runs reviewer children with bounded
  * concurrency (`EGM_GOLDFISH_MAX_CONCURRENT`, default 3) and per-child timeout
  * (`EGM_GOLDFISH_TIMEOUT_MS`, default 900000 ms).
  */
 export function registerGoldfishTool(pi: ExtensionAPI): void {
+  // Quit, reload or session switch: kill every background pass and wake nothing.
+  pi.on("session_shutdown", () => inFlightPasses.abortAll());
+
   pi.registerTool({
     name: "egm_goldfish",
     label: "EGM Goldfish",
     description:
-      "Spawn zero-context Goldfish reviewer subprocesses (fresh `pi --print` processes restricted to read tools) over a target document range. Fans reviewers out in parallel, writes a consolidated findings report file (per the configured artifact layout; pass `slug` to file it under <artifact-dir>/egm/<slug>/), and returns the report path plus a summary. Never returns full report content (artifact-first): read the report file for details.",
+      "Spawn zero-context Goldfish reviewer subprocesses (fresh `pi --print` processes restricted to read tools) over a target document range. Fans reviewers out in parallel, writes a consolidated findings report file (per the configured artifact layout; pass `slug` to file it under <artifact-dir>/egm/<slug>/), and returns the report path plus a summary. Never returns full report content (artifact-first): read the report file for details. With `async: true` the call returns a handle and the report path at once and wakes the session with the result when the reviewers finish.",
     parameters: GoldfishParams,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const workspaceRoot = ctx.cwd;
@@ -418,106 +446,98 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
         return { reviewer, standard, prompt };
       });
 
-      // Bounded-concurrency fan-out.
-      const outcomes: ChildOutcome[] = [];
-      let nextIndex = 0;
-      const workers = Array.from({ length: Math.min(concurrency, planned.length) }, async () => {
-        while (nextIndex < planned.length) {
-          const index = nextIndex++;
-          const plan = planned[index];
-          const result = await runGoldfishChild(
-            piBinary,
-            plan.prompt,
-            workspaceRoot,
-            timeoutMs,
-            signal,
-            { thinking, model },
-          );
-          outcomes[index] = { reviewer: plan.reviewer, standard: plan.standard, ...result };
-        }
-      });
-      await Promise.all(workers);
-      signal?.throwIfAborted();
-
-      const okCount = outcomes.filter((o) => o.status === "ok").length;
-      const failedOutcomes = outcomes.filter((o) => o.status !== "ok");
-
-      if (okCount === 0) {
-        const tails = outcomes
-          .map(
-            (o) =>
-              `${o.reviewer.canonicalName} (${o.status}): ${singleLine(o.errorMessage) || singleLine(o.stderrTail) || "no output"}`,
-          )
-          .join("\n");
-        throw new Error(`All ${outcomes.length} egm_goldfish reviewers failed.\n${tails}`);
-      }
-
-      // Severity tally over every captured stdout (deterministic; no dedupe).
-      const total = { blocker: 0, major: 0, nit: 0 };
-      const perReviewerTally = outcomes.map((outcome) => {
-        const tally = tallySeverities(outcome.stdout);
-        total.blocker += tally.blocker;
-        total.major += tally.major;
-        total.nit += tally.nit;
-        return tally;
-      });
-
       // Report filename and artifact path (layout-aware).
-      const fallbackBase =
-        planned.length === 1
-          ? `${planned[0].reviewer.canonicalName}_report`
-          : "goldfish_review_report";
-      const requestedName = params.outputFileName
-        ? path.basename(params.outputFileName)
-        : fallbackBase;
-      const targetPath = resolveArtifactPath(workspaceRoot, {
-        name: requestedName,
-        slug: params.slug,
-        kind: "feature",
-      });
+      const resolveReportTargetPath = () =>
+        resolveArtifactPath(workspaceRoot, {
+          name: params.outputFileName
+            ? path.basename(params.outputFileName)
+            : planned.length === 1
+              ? `${planned[0].reviewer.canonicalName}_report`
+              : "goldfish_review_report",
+          slug: params.slug,
+          kind: "feature",
+        });
+      const reportOptions = {
+        targetFile,
+        range: params.range,
+        mode,
+        semanticTarget: params.semanticTarget,
+      };
 
-      const reportPath = await withFileMutationQueue(
-        targetPath,
-        async () => {
-          const unique = nextAvailableReportPath(path.dirname(targetPath), path.basename(targetPath));
-          await writeFile(
-            unique,
-            buildReport({
-              targetFile,
-              range: params.range,
-              mode,
-              semanticTarget: params.semanticTarget,
-              outcomes,
+      // Bounded-concurrency fan-out over one signal (the turn's, or a pass's).
+      const fanOut = (fanOutSignal: AbortSignal | undefined): Promise<ChildOutcome[]> =>
+        runPool(
+          planned,
+          concurrency,
+          (plan, poolSignal) =>
+            runGoldfishChild(piBinary, plan.prompt, workspaceRoot, timeoutMs, poolSignal, {
+              thinking,
+              model,
             }),
-            "utf8",
-          );
-          return unique;
-        },
-      );
-
-      const contentLines = [
-        `Findings written to ${reportPath}. Reviewers: ${okCount} ok, ${failedOutcomes.length} failed. Findings tally: ${total.blocker} Blocker, ${total.major} Major, ${total.nit} Nit.`,
-      ];
-      for (const failed of failedOutcomes) {
-        const detail =
-          singleLine(failed.errorMessage) || singleLine(failed.stderrTail) || "no stderr captured";
-        contentLines.push(
-          `Reviewer ${failed.reviewer.canonicalName}: ${failed.status} — ${detail}`,
+          fanOutSignal,
+        ).then((results) =>
+          results.map((result, index) => ({
+            reviewer: planned[index].reviewer,
+            standard: planned[index].standard,
+            ...result,
+          })),
         );
+
+      if (runsAsync(params.async === true, ctx.mode)) {
+        // Reserve the report file now so no later call picks the same name.
+        const handle = createGoldfishHandle();
+        const reportTargetPath = resolveReportTargetPath();
+        const reportPath = await withFileMutationQueue(reportTargetPath, () =>
+          reserveReportPath(reportTargetPath, handle),
+        );
+        const pass: InFlightPass = { handle, reportPath, controller: new AbortController() };
+        inFlightPasses.add(pass);
+        void fanOut(combineSignals(signal, pass.controller))
+          .then((childOutcomes) =>
+            completePass(pass, toReviewerOutcomes(childOutcomes), {
+              registry: inFlightPasses,
+              writeReport: (target) =>
+                withFileMutationQueue(target, () =>
+                  writeFile(target, buildReport({ ...reportOptions, outcomes: childOutcomes }), "utf8"),
+                ),
+              removePlaceholder: (target) => rm(target),
+              sendWake: (wake) => pi.sendMessage(wake, { triggerTurn: true }),
+            }),
+          )
+          .catch(() => {
+            inFlightPasses.remove(handle);
+          });
+        return buildAsyncStartedResult({
+          handle,
+          reportPath,
+          reviewers: planned.map((plan) => plan.reviewer.canonicalName),
+        });
       }
 
+      const outcomes = await fanOut(signal);
+      signal?.throwIfAborted();
+      const reviewerOutcomes = toReviewerOutcomes(outcomes);
+
+      if (countOk(reviewerOutcomes) === 0) {
+        throw new Error(buildAllFailedText(reviewerOutcomes));
+      }
+
+      const reportTargetPath = resolveReportTargetPath();
+      const reportPath = await withFileMutationQueue(reportTargetPath, async () => {
+        const unique = nextAvailableReportPath(
+          path.dirname(reportTargetPath),
+          path.basename(reportTargetPath),
+        );
+        await writeFile(unique, buildReport({ ...reportOptions, outcomes }), "utf8");
+        return unique;
+      });
+
+      const summary = buildSummaryLines(reviewerOutcomes, reportPath);
+      const text =
+        params.async === true ? `${summary.text}\n${buildOneShotNotice(ctx.mode)}` : summary.text;
       return {
-        content: [{ type: "text", text: contentLines.join("\n") }],
-        details: {
-          reportPath,
-          reviewers: outcomes.map((outcome, index) => ({
-            reviewer: outcome.reviewer.canonicalName,
-            status: outcome.status,
-            blocker: perReviewerTally[index].blocker,
-            major: perReviewerTally[index].major,
-            nit: perReviewerTally[index].nit,
-          })),
-        },
+        content: [{ type: "text" as const, text }],
+        details: { reportPath, reviewers: summary.reviewers },
       };
     },
   });

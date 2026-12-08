@@ -9,12 +9,13 @@
  *   cannot be resolved (see vitest.config.ts), the aliases are unset and
  *   importing the module would fail.
  *
- * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt and
- * tallySeverities are module-private and cannot be imported here; they are
- * exercised only by the env-gated integration suite. Its reviewer-child argv
- * mapping (`thinking`/`model` -> `--thinking`/`--model`) and the thinking-level
- * validation are covered by the host-gated block below with `node:child_process`
- * mocked, so no real `pi` is spawned.
+ * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt is
+ * module-private and cannot be imported here; it is exercised only by the
+ * env-gated integration suite. (tallySeverities moved to goldfish-async.ts and
+ * is covered by tests/unit/goldfish-async.test.ts.) goldfish.ts's reviewer-child
+ * argv mapping (`thinking`/`model` -> `--thinking`/`--model`) and the
+ * thinking-level validation are covered by the host-gated block below with
+ * `node:child_process` mocked, so no real `pi` is spawned.
  */
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -947,6 +948,7 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
       registerTool: (tool: { execute: typeof execute }) => {
         execute = tool.execute;
       },
+      on: () => () => {},
     } as never);
   });
 
