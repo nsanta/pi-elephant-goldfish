@@ -4,10 +4,12 @@
  * reviewer), and the report / tool-result text builders.
  *
  * Imports only the import-free child-events.ts (for the reviewer child's argv
- * shaping and the `Usage:` line format), so the offline unit suite can still
- * exercise the batch and report behaviour with a fake runner; `goldfish.ts`
- * owns the real child.
+ * shaping and the `Usage:` line format) and goldfish-args.ts (for the reviewer
+ * label that carries the child's tool-call count), so the offline unit suite
+ * can still exercise the batch and report behaviour with a fake runner;
+ * `goldfish.ts` owns the real child.
  */
+import { formatReviewerLabel, type ToolCallCount } from "./goldfish-args.ts";
 import { formatUsageLine, type ChildUsage } from "./child-events.ts";
 
 export type ReviewerStatus = "ok" | "timeout" | "error";
@@ -27,6 +29,8 @@ export interface GoldfishChildResult {
   errorMessage?: string;
   usage?: ChildUsage;
   seconds?: number;
+  /** Executed tool calls from the child guard's stderr marker (absent: unknown). */
+  calls?: ToolCallCount;
 }
 
 /** One reviewer's final result in the batch, in input order. */
@@ -39,6 +43,8 @@ export interface ReviewerOutcome {
   retried: boolean;
   usage?: ChildUsage;
   seconds?: number;
+  /** Executed tool calls from the child guard's stderr marker (absent: unknown). */
+  calls?: ToolCallCount;
 }
 
 export const RETRIED_NOTE = "retried once after a rate limit";
@@ -138,8 +144,8 @@ export async function runReviewerBatch<Plan>(
 }
 
 function toOutcome(result: GoldfishChildResult, retried: boolean): ReviewerOutcome {
-  const { status, stdout, stderrTail, exitCode, errorMessage, usage, seconds } = result;
-  return { status, stdout, stderrTail, exitCode, errorMessage, retried, usage, seconds };
+  const { status, stdout, stderrTail, exitCode, errorMessage, usage, seconds, calls } = result;
+  return { status, stdout, stderrTail, exitCode, errorMessage, retried, usage, seconds, calls };
 }
 
 function failedRetryOutcome(retry: GoldfishChildResult, first: GoldfishChildResult): ReviewerOutcome {
@@ -152,9 +158,10 @@ function failedRetryOutcome(retry: GoldfishChildResult, first: GoldfishChildResu
     exitCode: retry.exitCode,
     errorMessage: `${retry.errorMessage ?? "timed out"} (${RETRIED_NOTE}; first attempt: ${firstAttempt})`,
     retried: true,
-    // The final attempt's usage: it is the child whose status stands.
+    // The final attempt's usage and tool-call count: it is the child whose status stands.
     usage: retry.usage,
     seconds: retry.seconds,
+    calls: retry.calls,
   };
 }
 
@@ -198,6 +205,9 @@ interface NamedOutcome extends ReviewerOutcome {
   standard?: { canonicalName: string };
 }
 
+/** Tool-call count a fixture or legacy caller may omit: the unknown count. */
+const NO_CALLS: ToolCallCount = { toolCalls: null, capReached: false };
+
 /** Build the consolidated markdown report. */
 export function buildGoldfishReport(options: {
   targetFile: string;
@@ -223,14 +233,22 @@ export function buildGoldfishReport(options: {
     const usageNote = outcome.usage
       ? ` — ${formatUsageLine(outcome.usage, outcome.seconds ?? 0)}`
       : "";
-    lines.push(
-      `  - ${outcome.reviewer.canonicalName} (${outcome.status})${retriedNote}${standardNote}${usageNote}`,
+    const label = formatReviewerLabel(
+      outcome.reviewer.canonicalName,
+      outcome.status,
+      outcome.calls ?? NO_CALLS,
     );
+    lines.push(`  - ${label}${retriedNote}${standardNote}${usageNote}`);
   }
   lines.push("");
   for (const outcome of options.outcomes) {
-    const retriedNote = outcome.retried ? `, ${RETRIED_NOTE}` : "";
-    lines.push(`## ${outcome.reviewer.canonicalName} (${outcome.status}${retriedNote})`);
+    const heading = formatReviewerLabel(
+      outcome.reviewer.canonicalName,
+      outcome.status,
+      outcome.calls ?? NO_CALLS,
+      outcome.retried ? RETRIED_NOTE : "",
+    );
+    lines.push(`## ${heading}`);
     lines.push("");
     lines.push(outcome.stdout.trim().length > 0 ? outcome.stdout.trimEnd() : "(no output)");
     if (outcome.status !== "ok") {

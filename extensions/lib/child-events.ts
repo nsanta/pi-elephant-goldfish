@@ -6,18 +6,47 @@
  * message errored. The pure functions here recover from that stream what the
  * text mode used to give the runner for free: the final text, the token usage
  * per answering model, and the status. Imports only node builtins, so the unit
- * tests run without a pi install.
+ * tests run without a pi install. `buildReviewerArgv` composes the tool-call
+ * guard and the validated `tools` subset from goldfish-args.ts onto the argv;
+ * without them the pinned read-only default applies.
  */
+import {
+  DEFAULT_TOOLS,
+  childToolItems,
+  type NormalizedToolArgs,
+} from "./goldfish-args.ts";
 
-/** Read-only tools a Goldfish reviewer child may use. */
-export const REVIEWER_TOOLS = "read,grep,find,ls";
+/** Read-only tools a Goldfish reviewer child may use (the default tool list). */
+export const REVIEWER_TOOLS = DEFAULT_TOOLS;
 
-/** `pi --mode json --no-session --tools read,grep,find,ls <prompt>`: no session file, usage on stdout. Optional `thinking`/`model` add a `--thinking <level>` / `--model <value>` segment before the prompt; unset keeps the calling session's settings. */
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/** The seven pi thinking levels; `egm_goldfish` validates `thinking` against it before any child spawns. */
+export { THINKING_LEVELS };
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+/** Child options this repo's `egm_goldfish thinking`/`model` arguments map onto; unset keeps the calling session's settings. */
+export interface ChildOptions {
+  thinking?: ThinkingLevel;
+  model?: string;
+}
+
+/**
+ * `pi --mode json --no-session --tools <list> <prompt>`: no session file, usage
+ * on stdout. With tool arguments (from `egm_goldfish`'s validated `tools` and
+ * `maxToolCalls`) the validated subset replaces the default list and the tool-call
+ * guard extension with its cap flag are appended, still before the prompt. The
+ * optional `thinking`/`model` child options then add a `--thinking <level>` /
+ * `--model <value>` segment, also before the prompt; unset keeps the calling
+ * session's settings.
+ */
 export function buildReviewerArgv(
   prompt: string,
-  childOptions: { thinking?: string; model?: string } = {},
+  toolArgs?: NormalizedToolArgs,
+  childOptions: ChildOptions = {},
 ): string[] {
-  const argv = ["--mode", "json", "--no-session", "--tools", REVIEWER_TOOLS];
+  const toolItems = toolArgs ? childToolItems(toolArgs) : ["--tools", REVIEWER_TOOLS];
+  const argv = ["--mode", "json", "--no-session", ...toolItems];
   if (childOptions.thinking) {
     argv.push("--thinking", childOptions.thinking);
   }

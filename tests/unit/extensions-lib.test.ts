@@ -4,15 +4,24 @@
  * - paths.ts (resolvePersona/resolveStandard) and artifact-dir.ts
  *   (resolveArtifactDir) and commands.ts (stripFrontmatter/buildCommandPayload)
  *   import only node builtins at runtime: they run unconditionally.
- * - bootstrap.ts and goldfish.ts value-import `typebox`, so their tests are
- *   gated with describe.skipIf(!hostResolved): when the local pi installation
- *   cannot be resolved (see vitest.config.ts), the aliases are unset and
- *   importing the module would fail.
+ * - goldfish.ts's argument handling and tool-call guard have their own files,
+ *   tests/unit/goldfish-args.test.ts and tests/unit/goldfish-guard.test.ts,
+ *   which need no host package either.
+ * - bootstrap.ts value-imports `typebox`, so its tests are gated with
+ *   describe.skipIf(!hostResolved): when the local pi installation cannot be
+ *   resolved (see vitest.config.ts), the aliases are unset and importing the
+ *   module would fail.
  *
  * - goldfish-review.ts (rate-limit detection, the reviewer batch, the report
  *   and tool-result builders) and goldfish-async.ts (the async shaping, the
  *   pass registry and the completion step) import only node builtins: their
  *   tests in goldfish-review.test.ts and goldfish-async.test.ts run
+ *   unconditionally too, offline.
+ * - goldfish-args.ts (the `tools` normalisation and validation, the
+ *   `maxToolCalls` cap, the child argv, the guard's stderr marker and the
+ *   reviewer label) and goldfish-guard.ts (the child extension, driven with a
+ *   fake API object) also import only node builtins (paths.ts included): their
+ *   tests in goldfish-args.test.ts and goldfish-guard.test.ts run
  *   unconditionally too, offline.
  *
  * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt is
@@ -31,6 +40,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 import { buildReviewerArgv } from "../../extensions/lib/child-events.ts";
+import { resolveToolArgs } from "../../extensions/lib/goldfish-args.ts";
 import { hostResolved } from "../helpers/host";
 
 // Every goldfish.ts child goes through this mock: it records the argv and
@@ -1004,11 +1014,11 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     return prompt!;
   }
 
-  it("with neither argument the argv is main's JSON-mode child: tools flag, then the prompt", async () => {
+  it("with neither argument the argv is main's JSON-mode child plus the guard's tool items, then the prompt", async () => {
     await run({});
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
-      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv)));
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), resolveToolArgs({})));
       expect(argv).not.toContain("--thinking");
       expect(argv).not.toContain("--model");
     }
@@ -1018,7 +1028,9 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     await run({ thinking: "low" });
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
-      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), { thinking: "low" }));
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), { thinking: "low" }),
+      );
       expect(argv).not.toContain("--model");
     }
   });
@@ -1027,7 +1039,9 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     await run({ model: "provider/id" });
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
-      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), { model: "provider/id" }));
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), { model: "provider/id" }),
+      );
       expect(argv).not.toContain("--thinking");
     }
   });
@@ -1037,7 +1051,10 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
       expect(argv).toEqual(
-        buildReviewerArgv(expectPrompt(argv), { thinking: "high", model: "provider/id" }),
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), {
+          thinking: "high",
+          model: "provider/id",
+        }),
       );
     }
   });
@@ -1048,10 +1065,12 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     await run({ model: "  provider/id  " });
     expect(spawnedArgv).toHaveLength(6);
     for (const argv of spawnedArgv.slice(0, 4)) {
-      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv)));
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), resolveToolArgs({})));
     }
     for (const argv of spawnedArgv.slice(4)) {
-      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), { model: "provider/id" }));
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), { model: "provider/id" }),
+      );
     }
   });
 

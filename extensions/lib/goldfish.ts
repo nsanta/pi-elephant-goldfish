@@ -8,6 +8,10 @@
  * the tool result only carries the report path and a summary, never the full
  * report content). A child that dies on a provider rate limit is rerun once,
  * alone, after `EGM_GOLDFISH_RETRY_BACKOFF_MS` (see goldfish-review.ts).
+ * Callers can narrow each child's `tools` to a subset of `read,grep,find,ls`
+ * and bound its tool calls with `maxToolCalls`: a guard extension loaded into
+ * the child with `-e` refuses the call after the cap and reports the executed
+ * count in a stderr marker (goldfish-args.ts holds the argument shaping).
  *
  * With `async: true` in a `tui`/`rpc` session the call reserves the report
  * path, runs the same two-phase batch (bounded first attempts, then lone
@@ -52,10 +56,19 @@ import {
   tallySeverities,
 } from "./goldfish-async.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
-import { buildReviewerArgv, elapsedSeconds, settleChild } from "./child-events.ts";
-
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+import {
+  readMarker,
+  resolveToolArgs,
+  stripMarkerLines,
+  type NormalizedToolArgs,
+} from "./goldfish-args.ts";
+import {
+  THINKING_LEVELS,
+  buildReviewerArgv,
+  elapsedSeconds,
+  settleChild,
+  type ThinkingLevel,
+} from "./child-events.ts";
 
 const STDERR_TAIL_CHARS = 500;
 const KILL_ESCALATION_MS = 5_000;
@@ -94,6 +107,19 @@ const GoldfishParams = Type.Object({
   goldfishContext: Type.Optional(
     Type.Array(Type.String(), {
       description: "Baseline reading list (file paths) each reviewer reads before judging.",
+    }),
+  ),
+  tools: Type.Optional(
+    Type.String({
+      description:
+        "Comma-separated subset of read,grep,find,ls each reviewer child may use; only narrows (default: read,grep,find,ls).",
+    }),
+  ),
+  maxToolCalls: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      description:
+        "Maximum tool calls each reviewer child may execute. At the cap, further calls are refused and the child is told to write its findings from what it has read. Default: 40.",
     }),
   ),
   mode: Type.Optional(
@@ -156,6 +182,7 @@ function toSummaryOutcome(outcome: Outcome): SummaryReviewerOutcome {
     retried: outcome.retried,
     usage: outcome.usage,
     seconds: outcome.seconds,
+    calls: outcome.calls,
   };
 }
 
@@ -200,15 +227,17 @@ function killChildEscalating(child: ReturnType<typeof spawn>): void {
  * rejects); failures are encoded in `status`. Kills the child on timeout
  * (SIGTERM then SIGKILL after 5s) and on outer abort. The JSON event stream on
  * stdout yields the review text, the usage and, for a child that exits 0, the
- * status (JSON mode exits 0 on a failed final message).
+ * status (JSON mode exits 0 on a failed final message). The child's executed
+ * tool calls come from the guard's stderr markers only.
  *
  * `childOptions.thinking` / `childOptions.model` become a `--thinking <level>`
- * / `--model <value>` segment in `buildReviewerArgv`'s argv; when unset the
- * child inherits the calling session's settings.
+ * / `--model <value>` segment in `buildReviewerArgv`'s argv (after the tool
+ * items); when unset the child inherits the calling session's settings.
  */
 function runGoldfishChild(
   piBinary: string,
   prompt: string,
+  toolArgs: NormalizedToolArgs,
   workspaceRoot: string,
   timeoutMs: number,
   signal: AbortSignal | undefined,
@@ -221,7 +250,7 @@ function runGoldfishChild(
     let stdout = "";
     let stderr = "";
 
-    const child = spawn(piBinary, buildReviewerArgv(prompt, childOptions), {
+    const child = spawn(piBinary, buildReviewerArgv(prompt, toolArgs, childOptions), {
       cwd: workspaceRoot,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -242,10 +271,11 @@ function runGoldfishChild(
         errorMessage: settledChild.errorMessage,
         stdout: settledChild.text,
         stderr: stderr,
-        stderrTail: stderr ? stderr.slice(-STDERR_TAIL_CHARS) : undefined,
+        stderrTail: stderr ? stripMarkerLines(stderr).slice(-STDERR_TAIL_CHARS) : undefined,
         exitCode: child.exitCode,
         usage: settledChild.usage,
         seconds: settledChild.seconds,
+        calls: readMarker(stderr),
       });
     };
 
@@ -353,6 +383,10 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const workspaceRoot = ctx.cwd;
 
+      // Validate the narrowing arguments first: before any reviewer or standard
+      // is resolved, before the pi lookup and before any child is spawned.
+      const toolArgs = resolveToolArgs(params);
+
       // Fail fast on unresolvable reviewers/standards before spawning anything.
       const requestedStandards = new Map<string, ResolvedResource>();
       const standardsMap: Record<string, string> = params.standards ?? {};
@@ -414,10 +448,15 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
         runReviewerBatch({
           plans: planned,
           run: (plan) =>
-            runGoldfishChild(piBinary, plan.prompt, workspaceRoot, timeoutMs, fanOutSignal, {
-              thinking,
-              model,
-            }),
+            runGoldfishChild(
+              piBinary,
+              plan.prompt,
+              toolArgs,
+              workspaceRoot,
+              timeoutMs,
+              fanOutSignal,
+              { thinking, model },
+            ),
           concurrency,
           backoffMs,
           wait: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
@@ -527,6 +566,8 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
             blocker: perReviewerTally[index].blocker,
             major: perReviewerTally[index].major,
             nit: perReviewerTally[index].nit,
+            toolCalls: outcome.calls?.toolCalls ?? null,
+            capReached: outcome.calls?.capReached ?? false,
             ...(outcome.usage
               ? {
                   model: outcome.usage.model,

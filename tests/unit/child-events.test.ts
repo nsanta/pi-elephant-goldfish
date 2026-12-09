@@ -17,6 +17,7 @@ import {
   settleChild,
   usageByModel,
 } from "../../extensions/lib/child-events.ts";
+import { GUARD_EXTENSION_PATH } from "../../extensions/lib/goldfish-args.ts";
 
 const USAGE = {
   input: 100,
@@ -62,8 +63,24 @@ describe("buildReviewerArgv", () => {
     ]);
   });
 
+  it("composes the validated tool subset, the guard extension and its cap flag onto the argv", () => {
+    expect(buildReviewerArgv("<prompt>", { tools: "read,find", maxToolCalls: 12 })).toEqual([
+      "--mode",
+      "json",
+      "--no-session",
+      "--tools",
+      "read,find",
+      "-e",
+      GUARD_EXTENSION_PATH,
+      "--egm-goldfish-max-tool-calls",
+      "12",
+      "<prompt>",
+    ]);
+    expect(GUARD_EXTENSION_PATH.endsWith("extensions/lib/goldfish-guard.ts")).toBe(true);
+  });
+
   it("appends `--thinking <level>` before the prompt when thinking is set", () => {
-    expect(buildReviewerArgv("<prompt>", { thinking: "low" })).toEqual([
+    expect(buildReviewerArgv("<prompt>", undefined, { thinking: "low" })).toEqual([
       "--mode",
       "json",
       "--no-session",
@@ -76,7 +93,7 @@ describe("buildReviewerArgv", () => {
   });
 
   it("appends `--model <value>` before the prompt when model is set", () => {
-    expect(buildReviewerArgv("<prompt>", { model: "provider/id" })).toEqual([
+    expect(buildReviewerArgv("<prompt>", undefined, { model: "provider/id" })).toEqual([
       "--mode",
       "json",
       "--no-session",
@@ -88,13 +105,22 @@ describe("buildReviewerArgv", () => {
     ]);
   });
 
-  it("puts `--thinking` before `--model` when both are set, prompt last", () => {
-    expect(buildReviewerArgv("<prompt>", { thinking: "high", model: "provider/id" })).toEqual([
+  it("puts the tool items first, then `--thinking`, then `--model`, prompt last", () => {
+    expect(
+      buildReviewerArgv("<prompt>", { tools: "read,find", maxToolCalls: 12 }, {
+        thinking: "high",
+        model: "provider/id",
+      }),
+    ).toEqual([
       "--mode",
       "json",
       "--no-session",
       "--tools",
-      "read,grep,find,ls",
+      "read,find",
+      "-e",
+      GUARD_EXTENSION_PATH,
+      "--egm-goldfish-max-tool-calls",
+      "12",
       "--thinking",
       "high",
       "--model",
@@ -105,7 +131,7 @@ describe("buildReviewerArgv", () => {
 
   it("treats no model and an empty model as absent (execute trims first)", () => {
     for (const model of [undefined, ""]) {
-      expect(buildReviewerArgv("<prompt>", { thinking: undefined, model })).toEqual([
+      expect(buildReviewerArgv("<prompt>", undefined, { thinking: undefined, model })).toEqual([
         "--mode",
         "json",
         "--no-session",
