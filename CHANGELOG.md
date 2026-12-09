@@ -6,8 +6,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- `egm_goldfish` accepts optional `thinking` and `model` arguments that set every reviewer child's thinking level (`--thinking <level>`, one of off, minimal, low, medium, high, xhigh, max) and model (`--model <value>`). An invalid level is rejected before `pi` is located or any child is spawned. Without the arguments each child inherits the calling session's settings, as before.
-
 - `egm_goldfish` retries a reviewer child whose exit shows a provider rate limit (HTTP `429` with rate-limit wording, or provider code `1302`) exactly once, inside the same tool call, before reporting it as failed. The retry runs alone: every first attempt finishes, then each rate-limited reviewer waits `EGM_GOLDFISH_RETRY_BACKOFF_MS` (new, default `30000` ms) and is rerun one at a time with the same prompt, tools, timeout and abort signal. When the retry fails too, the report keeps the first attempt's stderr tail; the report, the tool result and `details` say which reviewers were `retried once after a rate limit`. Timeouts, aborts, spawn failures and other errors are not retried.
 
 ## [0.1.0] - 2026-11-23
