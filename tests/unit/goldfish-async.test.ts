@@ -223,6 +223,36 @@ describe("blocking summary (shared with the wake)", () => {
     expect(lines[3]).toBe("Reviewer c: error — no stderr captured");
   });
 
+  it("a retried reviewer gets the rate-limit note in the summary line and its failed line, and retried: true in details", () => {
+    const outcomes: ReviewerOutcome[] = [
+      outcome({ reviewer: "a", status: "ok", stdout: "Severity: Nit" }),
+      outcome({
+        reviewer: "b",
+        status: "error",
+        stderrTail: "429 Rate limit reached",
+        errorMessage: 'exited with code 1 (retried once after a rate limit; first attempt: 429)',
+        retried: true,
+      }),
+    ];
+    const summary = buildSummaryLines(outcomes, REPORT);
+    const lines = summary.text.split("\n");
+    expect(lines[1]).toBe("Retried once after a rate limit: b.");
+    expect(lines[2]).toBe(
+      "Reviewer b: error (retried once after a rate limit) — exited with code 1 (retried once after a rate limit; first attempt: 429)",
+    );
+    expect(summary.reviewers).toEqual([
+      { reviewer: "a", status: "ok", blocker: 0, major: 0, nit: 1 },
+      {
+        reviewer: "b",
+        status: "error",
+        retried: true,
+        blocker: 0,
+        major: 0,
+        nit: 0,
+      },
+    ]);
+  });
+
   it("the all-failed text lists every reviewer with the 'no output' fallback", () => {
     const outcomes: ReviewerOutcome[] = [
       outcome({ reviewer: "a", status: "timeout" }),
@@ -230,6 +260,16 @@ describe("blocking summary (shared with the wake)", () => {
     ];
     expect(buildAllFailedText(outcomes)).toBe(
       "All 2 egm_goldfish reviewers failed.\na (timeout): no output\nb (error): nope",
+    );
+  });
+
+  it("a retried reviewer's all-failed line names the rate-limit note after the status", () => {
+    const outcomes: ReviewerOutcome[] = [
+      outcome({ reviewer: "a", status: "timeout", retried: true }),
+      outcome({ reviewer: "b", status: "error", stderrTail: "nope" }),
+    ];
+    expect(buildAllFailedText(outcomes)).toBe(
+      "All 2 egm_goldfish reviewers failed.\na (timeout, retried once after a rate limit): no output\nb (error): nope",
     );
   });
 

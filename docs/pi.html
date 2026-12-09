@@ -282,6 +282,7 @@
           <tr><td><code>EGM_ARTIFACT_DIR</code></td><td>working directory</td><td>Artifact root directory. Also settable via an <code>EGM artifact directory: &lt;path&gt;</code> line in <code>AGENTS.md</code>/<code>CLAUDE.md</code>.</td></tr>
           <tr><td><code>EGM_GOLDFISH_TIMEOUT_MS</code></td><td><code>900000</code></td><td>Timeout for each spawned Goldfish reviewer child.</td></tr>
           <tr><td><code>EGM_GOLDFISH_MAX_CONCURRENT</code></td><td><code>3</code></td><td>Maximum number of Goldfish children running at the same time.</td></tr>
+          <tr><td><code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code></td><td><code>30000</code></td><td>Wait before <code>egm_goldfish</code> reruns a reviewer child that died on a provider rate limit (one retry, run alone). Values below 1 fall back to the default.</td></tr>
           <tr><td><code>EGM_BOOTSTRAP_TIMEOUT_MS</code></td><td><code>900000</code></td><td>Timeout for each spawned <code>egm_bootstrap</code> worker child.</td></tr>
           <tr><td><code>EGM_BOOTSTRAP_MAX_CONCURRENT</code></td><td><code>3</code></td><td>Maximum number of bootstrap worker children running at the same time.</td></tr>
         </tbody>

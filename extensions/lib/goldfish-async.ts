@@ -1,21 +1,26 @@
 /**
  * `egm_goldfish` async mode: result shaping, report-path reservation and the
  * in-flight pass registry. Pure module (node builtins and the package's
- * builtin-only modules only): the tool code in goldfish.ts applies the host's
- * file-mutation serialiser and `pi.sendMessage` around these parts, and the
- * blocking call's summary comes from here too, so the two paths cannot drift.
+ * builtin-only modules only, including the import-free goldfish-review.ts,
+ * whose `singleLine`, `ReviewerStatus`, `RETRIED_NOTE` and `usageLines` are
+ * shared here so the blocking and async paths cannot drift): the tool code in goldfish.ts
+ * applies the host's file-mutation serialiser and `pi.sendMessage` around
+ * these parts, and the blocking call's summary comes from here too.
  */
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ChildUsage } from "./child-events.ts";
-import { formatUsageLine } from "./child-events.ts";
 import { nextAvailableReportPath } from "./artifact-dir.ts";
+import {
+  RETRIED_NOTE,
+  singleLine,
+  usageLines,
+  type ReviewerStatus,
+} from "./goldfish-review.ts";
 
 /** `customType` of the one wake message a pass sends when its reviewers finish. */
 export const GOLDFISH_WAKE_CUSTOM_TYPE = "egm_goldfish_result";
-
-export type ReviewerStatus = "ok" | "timeout" | "error";
 
 export type SessionMode = "tui" | "rpc" | "json" | "print";
 
@@ -32,6 +37,8 @@ export interface ReviewerOutcome {
   stdout: string;
   stderrTail?: string;
   errorMessage?: string;
+  /** Present (true) when the reviewer was rerun once after a rate limit. */
+  retried?: boolean;
   /** Token usage of the reviewer child, recorded from its JSON event stream. */
   usage?: ChildUsage;
   /** Wall-clock seconds the child ran. */
@@ -42,6 +49,8 @@ export interface ReviewerOutcome {
 export interface ReviewerResult extends Tally {
   reviewer: string;
   status: ReviewerStatus;
+  /** Present (true) only for a reviewer that was retried after a rate limit. */
+  retried?: true;
   model?: string;
   calls?: number;
   input?: number;
@@ -145,15 +154,12 @@ export function tallySeverities(text: string): Tally {
   return tally;
 }
 
-function singleLine(text: string | undefined): string {
-  return (text ?? "").replace(/\s+/g, " ").trim();
-}
-
 /** Per-reviewer tallies in the caller's order, with each child's usage when recorded. */
 export function tallyOutcomes(outcomes: ReviewerOutcome[]): ReviewerResult[] {
   return outcomes.map((outcome) => ({
     reviewer: outcome.reviewer,
     status: outcome.status,
+    ...(outcome.retried ? { retried: true as const } : {}),
     ...tallySeverities(outcome.stdout),
     ...(outcome.usage
       ? {
@@ -196,29 +202,27 @@ export function buildSummaryLines(
   const lines = [
     `Findings written to ${reportPath}. Reviewers: ${countOk(outcomes)} ok, ${failed} failed. Findings tally: ${total.blocker} Blocker, ${total.major} Major, ${total.nit} Nit.`,
   ];
+  const retried = outcomes.filter((o) => o.retried);
+  if (retried.length > 0) {
+    lines.push(`Retried once after a rate limit: ${retried.map((o) => o.reviewer).join(", ")}.`);
+  }
   for (const failed of outcomes.filter((o) => o.status !== "ok")) {
     const detail =
       singleLine(failed.errorMessage) || singleLine(failed.stderrTail) || "no stderr captured";
-    lines.push(`Reviewer ${failed.reviewer}: ${failed.status} — ${detail}`);
+    const retriedNote = failed.retried ? ` (${RETRIED_NOTE})` : "";
+    lines.push(`Reviewer ${failed.reviewer}: ${failed.status}${retriedNote} — ${detail}`);
   }
   lines.push(...usageLines(outcomes));
   return { okCount: countOk(outcomes), reviewers, text: lines.join("\n") };
 }
 
-/** One `<name> (<status>) — <Usage: …>` line per reviewer that recorded usage. */
-function usageLines(outcomes: ReviewerOutcome[]): string[] {
-  return outcomes
-    .filter((o) => o.usage !== undefined)
-    .map((o) => `${o.reviewer} (${o.status}) — ${formatUsageLine(o.usage, o.seconds ?? 0)}`);
-}
-
 /** The blocking call's error text when no reviewer is `ok`. */
 export function buildAllFailedText(outcomes: ReviewerOutcome[]): string {
   const tails = outcomes
-    .map(
-      (o) =>
-        `${o.reviewer} (${o.status}): ${singleLine(o.errorMessage) || singleLine(o.stderrTail) || "no output"}`,
-    )
+    .map((o) => {
+      const status = o.retried ? `${o.status}, ${RETRIED_NOTE}` : o.status;
+      return `${o.reviewer} (${status}): ${singleLine(o.errorMessage) || singleLine(o.stderrTail) || "no output"}`;
+    })
     .join("\n");
   const usage = usageLines(outcomes);
   return [

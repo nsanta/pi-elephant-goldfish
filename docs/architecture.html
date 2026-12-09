@@ -319,7 +319,9 @@ findings are never returned in the tool result.</code></pre>
       <p>Failure handling: a child that exits nonzero, times out, or is aborted is
       encoded as <code>timeout</code>/<code>error</code> in the consolidated report (with a stderr tail);
       the tool only throws when <strong>all</strong> reviewers failed, so one flaky child never
-      discards the others' findings.</p>
+      discards the others' findings. A child whose exit shows a provider rate limit is rerun
+      once, alone, after <code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code>, and the report marks it
+      <code>retried once after a rate limit</code>.</p>
 
       <h2>5. Human gates (<code>egm_ask</code>)</h2>
 
@@ -457,6 +459,7 @@ flat:       &lt;artifact-dir&gt;/{concepts_brief,design_draft,*_report,bootstrap
           <tr><td><code>EGM_ARTIFACT_DIR</code></td><td>working directory</td><td>Artifact root directory (§9).</td></tr>
           <tr><td><code>EGM_GOLDFISH_TIMEOUT_MS</code></td><td><code>900000</code></td><td>Per-reviewer child timeout (§4).</td></tr>
           <tr><td><code>EGM_GOLDFISH_MAX_CONCURRENT</code></td><td><code>3</code></td><td>Max simultaneous reviewer children (§4).</td></tr>
+          <tr><td><code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code></td><td><code>30000</code></td><td>Wait before a reviewer child that died on a provider rate limit is rerun once, alone (§4).</td></tr>
           <tr><td><code>EGM_BOOTSTRAP_TIMEOUT_MS</code></td><td><code>900000</code></td><td>Per-worker child timeout (§6).</td></tr>
           <tr><td><code>EGM_BOOTSTRAP_MAX_CONCURRENT</code></td><td><code>3</code></td><td>Max simultaneous bootstrap workers (§6).</td></tr>
         </tbody>

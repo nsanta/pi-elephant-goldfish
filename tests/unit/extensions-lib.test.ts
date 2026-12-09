@@ -9,12 +9,18 @@
  *   resolved (see vitest.config.ts), the aliases are unset and importing the
  *   module would fail.
  *
- * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt is
- * module-private and extensions/** is outside this test suite's authorized
- * edit surfaces, so it cannot be imported here. It is exercised indirectly
- * by the env-gated integration suite instead. The summary shaping that used
- * to live there (tallySeverities) moved to goldfish-async.ts and is covered by
- * tests/unit/goldfish-async.test.ts.
+ * - goldfish-review.ts (rate-limit detection, the reviewer batch, the report
+ *   and tool-result builders) and goldfish-async.ts (the async shaping, the
+ *   pass registry and the completion step) import only node builtins: their
+ *   tests in goldfish-review.test.ts and goldfish-async.test.ts run
+ *   unconditionally too, offline.
+ *
+ * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt and
+ * runGoldfishChild are module-private and extensions/** is outside this test
+ * suite's authorized edit surfaces, so they cannot be imported here. They are
+ * exercised indirectly by the env-gated integration suite instead. The
+ * summary shaping that used to live there (tallySeverities) moved to
+ * goldfish-async.ts and is covered by tests/unit/goldfish-async.test.ts.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
