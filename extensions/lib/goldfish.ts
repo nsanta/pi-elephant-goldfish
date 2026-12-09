@@ -1,9 +1,10 @@
 /**
  * `egm_goldfish` — zero-context Goldfish reviewer spawning.
  *
- * Fans reviewer personas out as fresh `pi --print` child processes restricted
- * to read-only tools, collects their findings, tallies severities
- * deterministically, and writes a consolidated report file (artifact-first:
+ * Fans reviewer personas out as fresh `pi --mode json --no-session` child
+ * processes restricted to read-only tools, collects their findings from the
+ * JSON event stream, tallies severities deterministically, records each
+ * child's token usage, and writes a consolidated report file (artifact-first:
  * the tool result only carries the report path and a summary, never the full
  * report content).
  *
@@ -41,9 +42,15 @@ import {
   runsAsync,
 } from "./goldfish-async.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
+import {
+  buildReviewerArgv,
+  elapsedSeconds,
+  formatUsageLine,
+  settleChild,
+  type ChildUsage,
+} from "./child-events.ts";
 import { runPool } from "./worker-run.ts";
 
-const CHILD_TOOLS = "read,grep,find,ls";
 const STDERR_TAIL_CHARS = 500;
 const KILL_ESCALATION_MS = 5_000;
 
@@ -121,6 +128,8 @@ interface ChildOutcome {
   stderrTail?: string;
   exitCode?: number | null;
   errorMessage?: string;
+  usage: ChildUsage;
+  seconds: number;
 }
 
 /** In-flight async passes of this process; nothing here is persisted. */
@@ -134,6 +143,8 @@ function toReviewerOutcomes(outcomes: ChildOutcome[]): ReviewerOutcome[] {
     stdout: outcome.stdout,
     stderrTail: outcome.stderrTail,
     errorMessage: outcome.errorMessage,
+    usage: outcome.usage,
+    seconds: outcome.seconds,
   }));
 }
 
@@ -179,12 +190,16 @@ interface ChildResult {
   stderrTail?: string;
   exitCode?: number | null;
   errorMessage?: string;
+  usage: ChildUsage;
+  seconds: number;
 }
 
 /**
- * Run one `pi --print` reviewer child. Resolves (never rejects); failures are
- * encoded in `status`. Kills the child on timeout (SIGTERM then SIGKILL after
- * 5s) and on outer abort.
+ * Run one `pi --mode json --no-session` reviewer child. Resolves (never
+ * rejects); failures are encoded in `status`. Kills the child on timeout
+ * (SIGTERM then SIGKILL after 5s) and on outer abort. The JSON event stream on
+ * stdout yields the review text, the usage and, for a child that exits 0, the
+ * status (JSON mode exits 0 on a failed final message).
  */
 function runGoldfishChild(
   piBinary: string,
@@ -196,10 +211,11 @@ function runGoldfishChild(
   return new Promise((resolve) => {
     let settled = false;
     let timedOut = false;
+    const startedAt = Date.now();
     let stdout = "";
     let stderr = "";
 
-    const child = spawn(piBinary, ["--print", "--no-session", "--tools", CHILD_TOOLS, prompt], {
+    const child = spawn(piBinary, buildReviewerArgv(prompt), {
       cwd: workspaceRoot,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -210,12 +226,19 @@ function runGoldfishChild(
       settled = true;
       clearTimeout(timeout);
       signal?.removeEventListener("abort", onOuterAbort);
-      resolve({
-        status,
+      const settledChild = settleChild(
+        { status, errorMessage },
         stdout,
+        elapsedSeconds(startedAt, Date.now()),
+      );
+      resolve({
+        status: settledChild.status,
+        errorMessage: settledChild.errorMessage,
+        stdout: settledChild.text,
         stderrTail: stderr ? stderr.slice(-STDERR_TAIL_CHARS) : undefined,
         exitCode: child.exitCode,
-        errorMessage,
+        usage: settledChild.usage,
+        seconds: settledChild.seconds,
       });
     };
 
@@ -323,7 +346,10 @@ function buildReport(options: {
   lines.push("- Reviewers:");
   for (const outcome of options.outcomes) {
     const standardNote = outcome.standard ? ` (standard: ${outcome.standard.canonicalName})` : "";
-    lines.push(`  - ${outcome.reviewer.canonicalName} (${outcome.status})${standardNote}`);
+    const usage = formatUsageLine(outcome.usage, outcome.seconds);
+    lines.push(
+      `  - ${outcome.reviewer.canonicalName} (${outcome.status})${standardNote} — ${usage}`,
+    );
   }
   lines.push("");
   for (const outcome of options.outcomes) {
@@ -359,7 +385,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
     name: "egm_goldfish",
     label: "EGM Goldfish",
     description:
-      "Spawn zero-context Goldfish reviewer subprocesses (fresh `pi --print` processes restricted to read tools) over a target document range. Fans reviewers out in parallel, writes a consolidated findings report file (per the configured artifact layout; pass `slug` to file it under <artifact-dir>/egm/<slug>/), and returns the report path plus a summary. Never returns full report content (artifact-first): read the report file for details. With `async: true` the call returns a handle and the report path at once and wakes the session with the result when the reviewers finish.",
+      "Spawn zero-context Goldfish reviewer subprocesses (fresh `pi --mode json --no-session` processes restricted to read tools) over a target document range. Fans reviewers out in parallel, writes a consolidated findings report file (per the configured artifact layout; pass `slug` to file it under <artifact-dir>/egm/<slug>/), and returns the report path plus a summary with one `Usage:` line per reviewer (calls, tokens, seconds, model, cost). Never returns full report content (artifact-first): read the report file for details. With `async: true` the call returns a handle and the report path at once and wakes the session with the result when the reviewers finish.",
     parameters: GoldfishParams,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const workspaceRoot = ctx.cwd;
@@ -472,7 +498,6 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
           reviewers: planned.map((plan) => plan.reviewer.canonicalName),
         });
       }
-
       const outcomes = await fanOut(signal);
       signal?.throwIfAborted();
       const reviewerOutcomes = toReviewerOutcomes(outcomes);

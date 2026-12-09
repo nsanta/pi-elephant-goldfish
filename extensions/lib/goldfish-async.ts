@@ -8,6 +8,8 @@
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { ChildUsage } from "./child-events.ts";
+import { formatUsageLine } from "./child-events.ts";
 import { nextAvailableReportPath } from "./artifact-dir.ts";
 
 /** `customType` of the one wake message a pass sends when its reviewers finish. */
@@ -30,12 +32,23 @@ export interface ReviewerOutcome {
   stdout: string;
   stderrTail?: string;
   errorMessage?: string;
+  /** Token usage of the reviewer child, recorded from its JSON event stream. */
+  usage?: ChildUsage;
+  /** Wall-clock seconds the child ran. */
+  seconds?: number;
 }
 
 /** `details.reviewers` entry of the blocking call and of the wake. */
 export interface ReviewerResult extends Tally {
   reviewer: string;
   status: ReviewerStatus;
+  model?: string;
+  calls?: number;
+  input?: number;
+  cacheRead?: number;
+  output?: number;
+  cost?: number;
+  seconds?: number;
 }
 
 export interface WakeMessage {
@@ -136,12 +149,23 @@ function singleLine(text: string | undefined): string {
   return (text ?? "").replace(/\s+/g, " ").trim();
 }
 
-/** Per-reviewer tallies in the caller's order. */
+/** Per-reviewer tallies in the caller's order, with each child's usage when recorded. */
 export function tallyOutcomes(outcomes: ReviewerOutcome[]): ReviewerResult[] {
   return outcomes.map((outcome) => ({
     reviewer: outcome.reviewer,
     status: outcome.status,
     ...tallySeverities(outcome.stdout),
+    ...(outcome.usage
+      ? {
+          model: outcome.usage.model,
+          calls: outcome.usage.calls,
+          input: outcome.usage.input,
+          cacheRead: outcome.usage.cacheRead,
+          output: outcome.usage.output,
+          cost: outcome.usage.cost,
+          seconds: outcome.seconds,
+        }
+      : {}),
   }));
 }
 
@@ -177,7 +201,15 @@ export function buildSummaryLines(
       singleLine(failed.errorMessage) || singleLine(failed.stderrTail) || "no stderr captured";
     lines.push(`Reviewer ${failed.reviewer}: ${failed.status} — ${detail}`);
   }
+  lines.push(...usageLines(outcomes));
   return { okCount: countOk(outcomes), reviewers, text: lines.join("\n") };
+}
+
+/** One `<name> (<status>) — <Usage: …>` line per reviewer that recorded usage. */
+function usageLines(outcomes: ReviewerOutcome[]): string[] {
+  return outcomes
+    .filter((o) => o.usage !== undefined)
+    .map((o) => `${o.reviewer} (${o.status}) — ${formatUsageLine(o.usage, o.seconds ?? 0)}`);
 }
 
 /** The blocking call's error text when no reviewer is `ok`. */
@@ -188,7 +220,12 @@ export function buildAllFailedText(outcomes: ReviewerOutcome[]): string {
         `${o.reviewer} (${o.status}): ${singleLine(o.errorMessage) || singleLine(o.stderrTail) || "no output"}`,
     )
     .join("\n");
-  return `All ${outcomes.length} egm_goldfish reviewers failed.\n${tails}`;
+  const usage = usageLines(outcomes);
+  return [
+    `All ${outcomes.length} egm_goldfish reviewers failed.`,
+    tails,
+    ...(usage.length > 0 ? usage : []),
+  ].join("\n");
 }
 
 /** The wake for a finished pass: the handle line, then the blocking call's text. */
