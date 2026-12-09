@@ -6,15 +6,28 @@
  * message errored. The pure functions here recover from that stream what the
  * text mode used to give the runner for free: the final text, the token usage
  * per answering model, and the status. Imports only node builtins, so the unit
- * tests run without a pi install.
+ * tests run without a pi install. `buildReviewerArgv` composes the tool-call
+ * guard and the validated `tools` subset from goldfish-args.ts onto the argv;
+ * without them the pinned read-only default applies.
  */
+import {
+  DEFAULT_TOOLS,
+  childToolItems,
+  type NormalizedToolArgs,
+} from "./goldfish-args.ts";
 
-/** Read-only tools a Goldfish reviewer child may use. */
-export const REVIEWER_TOOLS = "read,grep,find,ls";
+/** Read-only tools a Goldfish reviewer child may use (the default tool list). */
+export const REVIEWER_TOOLS = DEFAULT_TOOLS;
 
-/** `pi --mode json --no-session --tools read,grep,find,ls <prompt>`: no session file, usage on stdout. */
-export function buildReviewerArgv(prompt: string): string[] {
-  return ["--mode", "json", "--no-session", "--tools", REVIEWER_TOOLS, prompt];
+/**
+ * `pi --mode json --no-session --tools <list> <prompt>`: no session file, usage
+ * on stdout. With tool arguments (from `egm_goldfish`'s validated `tools` and
+ * `maxToolCalls`) the validated subset replaces the default list and the tool-call
+ * guard extension with its cap flag are appended, still before the prompt.
+ */
+export function buildReviewerArgv(prompt: string, toolArgs?: NormalizedToolArgs): string[] {
+  const toolItems = toolArgs ? childToolItems(toolArgs) : ["--tools", REVIEWER_TOOLS];
+  return ["--mode", "json", "--no-session", ...toolItems, prompt];
 }
 
 export interface ChildUsage {

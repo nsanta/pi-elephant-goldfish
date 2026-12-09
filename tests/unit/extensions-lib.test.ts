@@ -4,6 +4,9 @@
  * - paths.ts (resolvePersona/resolveStandard) and artifact-dir.ts
  *   (resolveArtifactDir) and commands.ts (stripFrontmatter/buildCommandPayload)
  *   import only node builtins at runtime: they run unconditionally.
+ * - goldfish.ts's argument handling and tool-call guard have their own files,
+ *   tests/unit/goldfish-args.test.ts and tests/unit/goldfish-guard.test.ts,
+ *   which need no host package either.
  * - bootstrap.ts value-imports `typebox`, so its tests are gated with
  *   describe.skipIf(!hostResolved): when the local pi installation cannot be
  *   resolved (see vitest.config.ts), the aliases are unset and importing the
@@ -13,6 +16,12 @@
  *   and tool-result builders) and goldfish-async.ts (the async shaping, the
  *   pass registry and the completion step) import only node builtins: their
  *   tests in goldfish-review.test.ts and goldfish-async.test.ts run
+ *   unconditionally too, offline.
+ * - goldfish-args.ts (the `tools` normalisation and validation, the
+ *   `maxToolCalls` cap, the child argv, the guard's stderr marker and the
+ *   reviewer label) and goldfish-guard.ts (the child extension, driven with a
+ *   fake API object) also import only node builtins (paths.ts included): their
+ *   tests in goldfish-args.test.ts and goldfish-guard.test.ts run
  *   unconditionally too, offline.
  *
  * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt and

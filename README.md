@@ -33,7 +33,7 @@ document standards — is vendored verbatim from
 | Tool | Upstream mechanism | What it does on Pi |
 | --- | --- | --- |
 | `egm_ask` | `ask_question` gate | Single-select interactive gate (one question, 2–8 options; each option is a plain string or a `{title, description}` object, and `(Recommended)` markers are stripped); renders a native SelectList in the TUI, falls back to plain chat headless. |
-| `egm_goldfish` | Antigravity `invoke_subagent` / Claude `Agent` / Codex `spawn_agent` | Spawns zero-context reviewers as read-only `pi --mode json` subprocesses, fans them out in parallel, and writes the consolidated report, with one `Usage:` line per reviewer, to the artifact directory. |
+| `egm_goldfish` | Antigravity `invoke_subagent` / Claude `Agent` / Codex `spawn_agent` | Spawns zero-context reviewers as read-only `pi --mode json` subprocesses, fans them out in parallel, and writes the consolidated report, with one `Usage:` line per reviewer, to the artifact directory. Callers can narrow the reviewers' `tools` to a subset of `read,grep,find,ls` and bound their tool calls with `maxToolCalls` (default 40: a child that hits the cap wraps up and writes its findings instead of being killed); each reviewer's report line shows its call count. |
 | `egm_bootstrap` | Upstream `egm-bootstrap` recursive sub-orchestrator | Recursive directory documentation: discovery, >15-dir safety gate, partitioning, parallel read/write workers, JSON validation, root roll-up, final verification pass. |
 | `egm_state` | Harness-review pause/resume pipeline state | Persists or returns the review pipeline state as durable, branch-aware session entries (survives compaction and branching). |
 

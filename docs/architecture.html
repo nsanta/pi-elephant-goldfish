@@ -283,13 +283,19 @@
 │   │ Rationale ... else exactly "No findings."             │     │
 │   └───────────────────────────────────────────────────────┘     │
 │                                                                 │
-│   spawn("pi", ["--mode","json","--no-session",                   │
-│                "--tools","read,grep,find,ls", prompt])          │
+│   spawn("pi", ["--mode","json","--no-session",                  │
+│                "--tools", tools || "read,grep,find,ls",         │
+│                "-e", goldfish-guard.ts,                         │
+│                "--egm-goldfish-max-tool-calls", maxToolCalls,   │
+│                prompt])                                         │
 │        cwd = workspace, stdout/stderr piped                     │
 │        JSON event stream on stdout: lib/child-events.ts reads   │
 │        the final text, usage per model, and the status          │
 │        timeout EGM_GOLDFISH_TIMEOUT_MS (default 900000 ms)      │
 │        on timeout/abort: SIGTERM → SIGKILL after 5s             │
+│        tool-call guard (maxToolCalls, default 40): at the cap   │
+│        the next call is refused and the child is told to        │
+│        write its findings; it is not killed                     │
 └─────────────────────────────────────────────────────────────────┘
         │
         ▼
@@ -322,6 +328,17 @@ findings are never returned in the tool result.</code></pre>
       discards the others' findings. A child whose exit shows a provider rate limit is rerun
       once, alone, after <code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code>, and the report marks it
       <code>retried once after a rate limit</code>.</p>
+
+      <p>Narrowing and bounding: the caller can pass <code>tools</code> to narrow each child to a
+      subset of <code>read,grep,find,ls</code> (anything wider is rejected before a child is spawned) and
+      <code>maxToolCalls</code> (default <code>40</code>) to bound its tool calls. The guard is a small
+      extension of this package, loaded into the child with <code>-e</code> and registering no tool;
+      it counts executed calls and, at the cap, refuses the next one with a message only the model
+      sees, telling it to write its findings now. The child is then not killed the way a timeout kills
+      it. After each call the guard writes one marker line to the child's stderr; the parent reads the
+      last one for the reviewer's call count and <code>cap reached</code> mark, which appear on the
+      report's per-reviewer lines. The markers are stripped from the stderr tail and never touch
+      stdout, whose JSON event stream stays parseable.</p>
 
       <h2>5. Human gates (<code>egm_ask</code>)</h2>
 

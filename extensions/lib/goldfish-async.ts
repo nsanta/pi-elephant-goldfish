@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ChildUsage } from "./child-events.ts";
+import type { ToolCallCount } from "./goldfish-args.ts";
 import { nextAvailableReportPath } from "./artifact-dir.ts";
 import {
   RETRIED_NOTE,
@@ -43,6 +44,8 @@ export interface ReviewerOutcome {
   usage?: ChildUsage;
   /** Wall-clock seconds the child ran. */
   seconds?: number;
+  /** Executed tool calls from the child guard's stderr marker (absent: unknown). */
+  calls?: ToolCallCount;
 }
 
 /** `details.reviewers` entry of the blocking call and of the wake. */
@@ -51,6 +54,10 @@ export interface ReviewerResult extends Tally {
   status: ReviewerStatus;
   /** Present (true) only for a reviewer that was retried after a rate limit. */
   retried?: true;
+  /** Executed tool calls from the child guard's stderr marker; null when unknown. */
+  toolCalls?: number | null;
+  /** Whether the child hit its `maxToolCalls` cap. */
+  capReached?: boolean;
   model?: string;
   calls?: number;
   input?: number;
@@ -161,6 +168,7 @@ export function tallyOutcomes(outcomes: ReviewerOutcome[]): ReviewerResult[] {
     status: outcome.status,
     ...(outcome.retried ? { retried: true as const } : {}),
     ...tallySeverities(outcome.stdout),
+    ...(outcome.calls ? { toolCalls: outcome.calls.toolCalls, capReached: outcome.calls.capReached } : {}),
     ...(outcome.usage
       ? {
           model: outcome.usage.model,
