@@ -30,7 +30,7 @@ import { registerEgmCommands } from "./lib/commands.ts";
 import { registerGoldfishTool } from "./lib/goldfish.ts";
 import { registerStateTool } from "./lib/state.ts";
 
-export const EGM_VERSION = "0.1.0";
+export const EGM_VERSION = "0.2.0";
 
 /**
  * Single-select dialog for `egm_ask`: wraps the pi-tui SelectList with the

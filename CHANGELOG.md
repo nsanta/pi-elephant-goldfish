@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-09
+
+### Added
+
+- Artifact generation: the vendored design-system template (`artifacts/_template.html` — five palettes including `dusk`, light/dark modes, Chart.js and Mermaid theming, print stylesheet) and delegation of dashboards, reports and visual explainers to the `artifact-forger` subagent instead of building them inline.
+- `egm_goldfish` accepts a `slug`, so findings reports land in the per-design directory of the structured layout; `egm_bootstrap` reports move under `egm/bootstrap/`.
+- `egm_ask` options may be plain strings or `{title, description}` objects.
+- `docs/` published as four OKF-HTML v0.1 documents (self-contained, `file://`-safe, `okf:` metadata recording honest provenance).
+- npm publish readiness: `files` whitelist, package keywords, npm-first install instructions.
+- Software factory (`factory/`, v0.3.0) installed and adapted to this repository's checks, with project notes for the step agents.
+
+### Changed
+
+- Structured artifact layout `<artifact-dir>/egm/<slug>/` is the default; `EGM_ARTIFACT_LAYOUT=flat` restores the flat layout.
+- Document storage: cataloged docs are Markdown by default per OKF v0.3; the existing OKF-HTML documents stay as per-document exceptions and OKF-HTML is an export target. The four `docs/*.md` files were converted to `docs/*.html`, so links pointing at them changed extension.
+- The artifact agent was renamed `artifact-forge` → `artifact-forger` and the skills' trigger rules now point at the sibling `pi-artifact-forger` package.
+- README install section documents how agents are resolved (vendored under `agents/`, read from the package root at runtime) next to the npm, git and dev-clone paths.
+
 ## [0.1.0] - 2026-11-23
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "pi-elephant-goldfish",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Elephant-Goldfish Model (EGM) for Pi: draft specs with a deep-context Elephant and stress-test them with zero-context Goldfish reviewers.",
   "keywords": ["pi-package", "pi", "pi-coding-agent", "spec-driven-development", "design-documents", "design-review", "elephant-goldfish-model"],
   "license": "Apache-2.0",
