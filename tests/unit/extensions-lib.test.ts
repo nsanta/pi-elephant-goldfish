@@ -9,13 +9,20 @@
  *   cannot be resolved (see vitest.config.ts), the aliases are unset and
  *   importing the module would fail.
  *
+ * - goldfish-review.ts (rate-limit detection, the reviewer batch, the report
+ *   and tool-result builders) and goldfish-async.ts (the async shaping, the
+ *   pass registry and the completion step) import only node builtins: their
+ *   tests in goldfish-review.test.ts and goldfish-async.test.ts run
+ *   unconditionally too, offline.
+ *
  * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt is
- * module-private and cannot be imported here; it is exercised only by the
- * env-gated integration suite. (tallySeverities moved to goldfish-async.ts and
- * is covered by tests/unit/goldfish-async.test.ts.) goldfish.ts's reviewer-child
- * argv mapping (`thinking`/`model` -> `--thinking`/`--model`) and the
- * thinking-level validation are covered by the host-gated block below with
- * `node:child_process` mocked, so no real `pi` is spawned.
+ * module-private, so it is exercised only by the env-gated integration suite.
+ * goldfish.ts's reviewer-child argv mapping (`thinking`/`model` ->
+ * `--thinking`/`--model`) and the thinking-level validation are covered by the
+ * host-gated block below with `node:child_process` mocked, so no real `pi` is
+ * spawned; the argv segments themselves are pinned host-free by
+ * tests/unit/child-events.test.ts against `buildReviewerArgv`. (tallySeverities
+ * moved to goldfish-async.ts and is covered by tests/unit/goldfish-async.test.ts.)
  */
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,6 +30,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
+import { buildReviewerArgv } from "../../extensions/lib/child-events.ts";
 import { hostResolved } from "../helpers/host";
 
 // Every goldfish.ts child goes through this mock: it records the argv and
@@ -931,7 +939,6 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
 // ---------------------------------------------------------------------------
 
 describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", () => {
-  const BASE_ARGV = ["--print", "--no-session", "--tools", "read,grep,find,ls"];
   const savedPath = process.env.PATH;
   const savedArtifactEnv = {
     EGM_ARTIFACT_DIR: process.env.EGM_ARTIFACT_DIR,
@@ -989,7 +996,6 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
   }
 
   function expectPrompt(argv: string[]): string {
-    expect(argv.slice(0, 4)).toEqual(BASE_ARGV);
     // The prompt is one argument: everything after the flags is a single string
     // naming the persona file and the target document.
     const prompt = argv.at(-1);
@@ -998,11 +1004,11 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     return prompt!;
   }
 
-  it("with neither argument the argv is today's: tools flag, then the prompt", async () => {
+  it("with neither argument the argv is main's JSON-mode child: tools flag, then the prompt", async () => {
     await run({});
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
-      expect(argv).toEqual([...BASE_ARGV, expectPrompt(argv)]);
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv)));
       expect(argv).not.toContain("--thinking");
       expect(argv).not.toContain("--model");
     }
@@ -1012,7 +1018,7 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     await run({ thinking: "low" });
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
-      expect(argv).toEqual([...BASE_ARGV, "--thinking", "low", expectPrompt(argv)]);
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), { thinking: "low" }));
       expect(argv).not.toContain("--model");
     }
   });
@@ -1021,7 +1027,7 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     await run({ model: "provider/id" });
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
-      expect(argv).toEqual([...BASE_ARGV, "--model", "provider/id", expectPrompt(argv)]);
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), { model: "provider/id" }));
       expect(argv).not.toContain("--thinking");
     }
   });
@@ -1030,14 +1036,9 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     await run({ thinking: "high", model: "provider/id" });
     expect(spawnedArgv).toHaveLength(2);
     for (const argv of spawnedArgv) {
-      expect(argv).toEqual([
-        ...BASE_ARGV,
-        "--thinking",
-        "high",
-        "--model",
-        "provider/id",
-        expectPrompt(argv),
-      ]);
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), { thinking: "high", model: "provider/id" }),
+      );
     }
   });
 
@@ -1047,11 +1048,10 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     await run({ model: "  provider/id  " });
     expect(spawnedArgv).toHaveLength(6);
     for (const argv of spawnedArgv.slice(0, 4)) {
-      expect(argv).not.toContain("--model");
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv)));
     }
     for (const argv of spawnedArgv.slice(4)) {
-      expect(argv).toContain("--model");
-      expect(argv).toContain("provider/id");
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), { model: "provider/id" }));
     }
   });
 

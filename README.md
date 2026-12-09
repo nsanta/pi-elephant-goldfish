@@ -33,7 +33,7 @@ document standards — is vendored verbatim from
 | Tool | Upstream mechanism | What it does on Pi |
 | --- | --- | --- |
 | `egm_ask` | `ask_question` gate | Single-select interactive gate (one question, 2–8 options; each option is a plain string or a `{title, description}` object, and `(Recommended)` markers are stripped); renders a native SelectList in the TUI, falls back to plain chat headless. |
-| `egm_goldfish` | Antigravity `invoke_subagent` / Claude `Agent` / Codex `spawn_agent` | Spawns zero-context reviewers as read-only `pi --print` subprocesses, fans them out in parallel, and writes the consolidated report to the artifact directory. |
+| `egm_goldfish` | Antigravity `invoke_subagent` / Claude `Agent` / Codex `spawn_agent` | Spawns zero-context reviewers as read-only `pi --mode json` subprocesses, fans them out in parallel, and writes the consolidated report, with one `Usage:` line per reviewer, to the artifact directory. |
 | `egm_bootstrap` | Upstream `egm-bootstrap` recursive sub-orchestrator | Recursive directory documentation: discovery, >15-dir safety gate, partitioning, parallel read/write workers, JSON validation, root roll-up, final verification pass. |
 | `egm_state` | Harness-review pause/resume pipeline state | Persists or returns the review pipeline state as durable, branch-aware session entries (survives compaction and branching). |
 
@@ -43,9 +43,36 @@ Large content never floods the chat: briefs, drafts, stage reports, and bootstra
 written as files (`concepts_brief.md`, `design_draft.md`, `*_report.md`, `bootstrap_report.md`)
 and the session is notified of the path, then yields the turn.
 
+### Reviewer token usage
+
+Reviewer children run as `pi --mode json --no-session`: no session file is written, and the
+extension reads each child's token usage back from its event stream. Every `egm_goldfish` report
+carries one `Usage:` line per reviewer on that reviewer's own line of the `Reviewers:` list, and
+the tool result repeats the same lines, so `grep "Usage:" <report>` lists every reviewer:
+
+```
+  - zoom_out (ok) — Usage: 50 calls, 217000 in, 1760000 cache, 86000 out, 510 s, model zai/glm-5.4, cost 0.123457
+```
+
+A reviewer that failed or timed out still gets its line, with whatever usage arrived before it
+ended. The fields:
+
+- `calls`: assistant messages, i.e. model requests.
+- `in`: uncached input tokens.
+- `cache`: cached input tokens read.
+- `out`: output tokens, reasoning included.
+- `s`: wall-clock seconds the parent observed for the child.
+- `model`: the answering model as `provider/model` (a child that reports several models is
+  summed under the first one).
+- `cost`: pi's computed cost total — from pi's bundled price list, or the provider's billed cost
+  when it reports one; omitted when 0.
+
+`details.reviewers[]` in the tool result carries the same numbers as fields (`model`, `calls`,
+`input`, `cacheRead`, `output`, `cost`, `seconds`) for callers that account programmatically.
+
 ## Install
 
-Requirements: Pi >= 1.4.0 (tested against 1.4.0). Reviews spawn zero-context `pi --print`
+Requirements: Pi >= 1.4.0 (tested against 1.4.0). Reviews spawn zero-context `pi --mode json`
 children, so the `pi` binary must be on `PATH`.
 
 From npm (recommended):
@@ -79,7 +106,7 @@ directory. This package needs no such step: the personas under `agents/` are ven
 package** — seven Goldfish reviewer personas (`zoom_out`, `comprehension`, `design_critic`,
 `implementation_readiness`, `structural`, `style`, `codebase_details`) plus the `synthesizer` and
 `bootstrap_orchestrator` orchestrators — and the extension resolves every persona from the package
-root at runtime (`extensions/lib/paths.ts`). Each spawned `pi --print` reviewer child is told to
+root at runtime (`extensions/lib/paths.ts`). Each spawned `pi --mode json` reviewer child is told to
 read its persona file straight from the installed package, so npm, git, and local installs all
 behave identically.
 
@@ -129,6 +156,7 @@ From a project directory with the package loaded:
 | `EGM_ARTIFACT_DIR` | working directory | Artifact root directory. Also settable via an `EGM artifact directory: <path>` line in `AGENTS.md`. |
 | `EGM_GOLDFISH_TIMEOUT_MS` | `900000` | Timeout for each spawned Goldfish reviewer child. |
 | `EGM_GOLDFISH_MAX_CONCURRENT` | `3` | Maximum number of Goldfish children running at once. |
+| `EGM_GOLDFISH_RETRY_BACKOFF_MS` | `30000` | Wait before `egm_goldfish` reruns a reviewer child that died on a provider rate limit (one retry, run alone). Values below 1 fall back to the default. |
 | `EGM_BOOTSTRAP_TIMEOUT_MS` | `900000` | Timeout for each spawned bootstrap worker child. |
 | `EGM_BOOTSTRAP_MAX_CONCURRENT` | `3` | Maximum number of bootstrap workers running at once. |
 
@@ -138,7 +166,9 @@ running in the background. When they finish, the session is woken with one messa
 review <handle> finished.`) carrying the report path, `Reviewers: N ok, M failed`, the findings
 tally, the failed reviewers and the handle. Timeouts and aborts are reported as in a blocking
 call. The review is killed without a wake when you quit, reload or switch session. In `print`
-and `json` sessions the review runs synchronously instead (the session ends with the turn).
+and `json` sessions the review runs synchronously instead (the session ends with the turn). In
+both modes a reviewer child that dies on a provider rate limit is retried once, alone, after
+the `EGM_GOLDFISH_RETRY_BACKOFF_MS` backoff.
 
 `EGM artifact directory:` in `AGENTS.md` — the upstream convention works unchanged: if the
 project's `AGENTS.md` contains a line `EGM artifact directory: .dev/docs`, EGM writes its
@@ -159,8 +189,8 @@ Set `EGM_ARTIFACT_LAYOUT=flat` to restore the legacy flat layout.
 ### Reviewer child model and thinking level
 
 These are `egm_goldfish` tool arguments, not environment variables. Each spawned
-reviewer child is a fresh `pi --print` process, and without these arguments it
-inherits the calling session's model and thinking level.
+reviewer child is a fresh `pi --mode json --no-session` process, and without these
+arguments it inherits the calling session's model and thinking level.
 
 - `thinking`: one of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, passed to
   every reviewer child as `--thinking <level>`. Omit it to inherit the session's level. Any
@@ -187,7 +217,7 @@ severity. So the right level is the caller's decision, not a global default.
 - Each `/egm-*` command loads the vendored skill's `SKILL.md` (frontmatter stripped) as your
   message, so the model follows the upstream instructions directly.
 - When a skill says "spawn a subagent and name a persona", the extension launches a fresh
-  `pi --print` subprocess — genuinely zero conversation context — restricted to read-only tools,
+  `pi --mode json` subprocess — genuinely zero conversation context — restricted to read-only tools,
   which reads the persona file from this package before judging.
 - Reviewers are fanned out in parallel and their findings are normalized and deduplicated by the
   extension, so no reviewer ever nests another subagent.
