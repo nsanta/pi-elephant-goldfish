@@ -1,9 +1,10 @@
 /**
  * `egm_goldfish` — zero-context Goldfish reviewer spawning.
  *
- * Fans reviewer personas out as fresh `pi --print` child processes restricted
- * to read-only tools, collects their findings, tallies severities
- * deterministically, and writes a consolidated report file (artifact-first:
+ * Fans reviewer personas out as fresh `pi --mode json --no-session` child
+ * processes restricted to read-only tools, collects their findings from the
+ * JSON event stream, tallies severities deterministically, records each
+ * child's token usage, and writes a consolidated report file (artifact-first:
  * the tool result only carries the report path and a summary, never the full
  * report content). A child that dies on a provider rate limit is rerun once,
  * alone, after `EGM_GOLDFISH_RETRY_BACKOFF_MS` (see goldfish-review.ts).
@@ -51,8 +52,8 @@ import {
   tallySeverities,
 } from "./goldfish-async.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
+import { buildReviewerArgv, elapsedSeconds, settleChild } from "./child-events.ts";
 
-const CHILD_TOOLS = "read,grep,find,ls";
 const STDERR_TAIL_CHARS = 500;
 const KILL_ESCALATION_MS = 5_000;
 
@@ -138,6 +139,8 @@ function toSummaryOutcome(outcome: Outcome): SummaryReviewerOutcome {
     stderrTail: outcome.stderrTail,
     errorMessage: outcome.errorMessage,
     retried: outcome.retried,
+    usage: outcome.usage,
+    seconds: outcome.seconds,
   };
 }
 
@@ -178,9 +181,11 @@ function killChildEscalating(child: ReturnType<typeof spawn>): void {
 }
 
 /**
- * Run one `pi --print` reviewer child. Resolves (never rejects); failures are
- * encoded in `status`. Kills the child on timeout (SIGTERM then SIGKILL after
- * 5s) and on outer abort.
+ * Run one `pi --mode json --no-session` reviewer child. Resolves (never
+ * rejects); failures are encoded in `status`. Kills the child on timeout
+ * (SIGTERM then SIGKILL after 5s) and on outer abort. The JSON event stream on
+ * stdout yields the review text, the usage and, for a child that exits 0, the
+ * status (JSON mode exits 0 on a failed final message).
  */
 function runGoldfishChild(
   piBinary: string,
@@ -192,10 +197,11 @@ function runGoldfishChild(
   return new Promise((resolve) => {
     let settled = false;
     let timedOut = false;
+    const startedAt = Date.now();
     let stdout = "";
     let stderr = "";
 
-    const child = spawn(piBinary, ["--print", "--no-session", "--tools", CHILD_TOOLS, prompt], {
+    const child = spawn(piBinary, buildReviewerArgv(prompt), {
       cwd: workspaceRoot,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -206,13 +212,20 @@ function runGoldfishChild(
       settled = true;
       clearTimeout(timeout);
       signal?.removeEventListener("abort", onOuterAbort);
-      resolve({
-        status,
+      const settledChild = settleChild(
+        { status, errorMessage },
         stdout,
-        stderr,
+        elapsedSeconds(startedAt, Date.now()),
+      );
+      resolve({
+        status: settledChild.status,
+        errorMessage: settledChild.errorMessage,
+        stdout: settledChild.text,
+        stderr: stderr,
         stderrTail: stderr ? stderr.slice(-STDERR_TAIL_CHARS) : undefined,
         exitCode: child.exitCode,
-        errorMessage,
+        usage: settledChild.usage,
+        seconds: settledChild.seconds,
       });
     };
 
@@ -315,7 +328,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
     name: "egm_goldfish",
     label: "EGM Goldfish",
     description:
-      "Spawn zero-context Goldfish reviewer subprocesses (fresh `pi --print` processes restricted to read tools) over a target document range. Fans reviewers out in parallel, writes a consolidated findings report file (per the configured artifact layout; pass `slug` to file it under <artifact-dir>/egm/<slug>/), and returns the report path plus a summary. Never returns full report content (artifact-first): read the report file for details. With `async: true` the call returns a handle and the report path at once and wakes the session with the result when the reviewers finish. A reviewer that dies on a provider rate limit is retried once, alone, after a backoff.",
+      "Spawn zero-context Goldfish reviewer subprocesses (fresh `pi --mode json --no-session` processes restricted to read tools) over a target document range. Fans reviewers out in parallel, writes a consolidated findings report file (per the configured artifact layout; pass `slug` to file it under <artifact-dir>/egm/<slug>/), and returns the report path plus a summary with one `Usage:` line per reviewer (calls, tokens, seconds, model, cost). Never returns full report content (artifact-first): read the report file for details. With `async: true` the call returns a handle and the report path at once and wakes the session with the result when the reviewers finish. A reviewer that dies on a provider rate limit is retried once, alone, after a backoff.",
     parameters: GoldfishParams,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const workspaceRoot = ctx.cwd;
@@ -481,6 +494,17 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
             blocker: perReviewerTally[index].blocker,
             major: perReviewerTally[index].major,
             nit: perReviewerTally[index].nit,
+            ...(outcome.usage
+              ? {
+                  model: outcome.usage.model,
+                  calls: outcome.usage.calls,
+                  input: outcome.usage.input,
+                  cacheRead: outcome.usage.cacheRead,
+                  output: outcome.usage.output,
+                  cost: outcome.usage.cost,
+                  seconds: outcome.seconds,
+                }
+              : {}),
           })),
         },
       };

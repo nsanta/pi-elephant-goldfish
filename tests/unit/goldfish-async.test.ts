@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { hostResolved } from "../helpers/host";
+import type { ChildUsage } from "../../extensions/lib/child-events.ts";
 
 import {
   type CompletionDeps,
@@ -32,6 +33,7 @@ import {
   createGoldfishHandle,
   reserveReportPath,
   runsAsync,
+  tallyOutcomes,
 } from "../../extensions/lib/goldfish-async.ts";
 
 const HANDLE = "gf-0123456789ab";
@@ -284,6 +286,89 @@ describe("blocking summary (shared with the wake)", () => {
     expect(failedWake.content).toBe(
       `Goldfish review ${HANDLE} finished.\n${buildAllFailedText(allFailed)}`,
     );
+  });
+});
+
+describe("reviewer token usage in the shared shaping", () => {
+  const USAGE: ChildUsage = {
+    model: "zai/glm-5.4",
+    calls: 50,
+    input: 217000,
+    cacheRead: 1760000,
+    output: 86000,
+    cost: 0.123457,
+  };
+
+  it("the blocking summary appends one Usage line per reviewer that recorded usage", () => {
+    const outcomes: ReviewerOutcome[] = [
+      outcome({ reviewer: "zoom_out", stdout: "Severity: Major", usage: USAGE, seconds: 510 }),
+      outcome({ reviewer: "style", status: "timeout", stderrTail: "pi: timed out\n" }),
+    ];
+    expect(buildSummaryLines(outcomes, REPORT).text).toBe(
+      [
+        `Findings written to ${REPORT}. Reviewers: 1 ok, 1 failed. Findings tally: 0 Blocker, 1 Major, 0 Nit.`,
+        "Reviewer style: timeout — pi: timed out",
+        "zoom_out (ok) — Usage: 50 calls, 217000 in, 1760000 cache, 86000 out, 510 s, model zai/glm-5.4, cost 0.123457",
+      ].join("\n"),
+    );
+  });
+
+  it("details.reviewers carry the usage fields next to the tallies", () => {
+    const outcomes: ReviewerOutcome[] = [
+      outcome({ reviewer: "zoom_out", usage: USAGE, seconds: 510 }),
+      outcome({ reviewer: "style" }),
+    ];
+    expect(tallyOutcomes(outcomes)).toEqual([
+      {
+        reviewer: "zoom_out",
+        status: "ok",
+        blocker: 0,
+        major: 0,
+        nit: 0,
+        model: "zai/glm-5.4",
+        calls: 50,
+        input: 217000,
+        cacheRead: 1760000,
+        output: 86000,
+        cost: 0.123457,
+        seconds: 510,
+      },
+      { reviewer: "style", status: "ok", blocker: 0, major: 0, nit: 0 },
+    ]);
+  });
+
+  it("the all-failed text lists the tails and then one Usage line per reviewer", () => {
+    const outcomes: ReviewerOutcome[] = [
+      outcome({ reviewer: "a", status: "timeout", usage: USAGE, seconds: 91 }),
+      outcome({ reviewer: "b", status: "error", errorMessage: "exited with code 1" }),
+    ];
+    expect(buildAllFailedText(outcomes)).toBe(
+      [
+        "All 2 egm_goldfish reviewers failed.",
+        "a (timeout): no output",
+        "b (error): exited with code 1",
+        "a (timeout) — Usage: 50 calls, 217000 in, 1760000 cache, 86000 out, 91 s, model zai/glm-5.4, cost 0.123457",
+      ].join("\n"),
+    );
+  });
+
+  it("the wake carries the same usage lines and details as the blocking call", () => {
+    const outcomes: ReviewerOutcome[] = [
+      outcome({ reviewer: "zoom_out", usage: USAGE, seconds: 510 }),
+    ];
+    const wake = buildWake(HANDLE, outcomes, REPORT);
+    expect(wake.content).toBe(
+      `Goldfish review ${HANDLE} finished.\n${buildSummaryLines(outcomes, REPORT).text}`,
+    );
+    expect(wake.content.split("\n")).toContainEqual(
+      "zoom_out (ok) — Usage: 50 calls, 217000 in, 1760000 cache, 86000 out, 510 s, model zai/glm-5.4, cost 0.123457",
+    );
+    expect(wake.details.reviewers[0]).toMatchObject({
+      reviewer: "zoom_out",
+      model: "zai/glm-5.4",
+      calls: 50,
+      seconds: 510,
+    });
   });
 });
 

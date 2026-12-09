@@ -3,13 +3,21 @@
  * reviewer batch (bounded fan-out, then one lone retry per rate-limited
  * reviewer), and the report / tool-result text builders.
  *
- * Imports only node builtins so the offline unit suite can exercise the batch
- * and report behaviour with a fake runner; `goldfish.ts` owns the real child.
+ * Imports only the import-free child-events.ts (for the reviewer child's argv
+ * shaping and the `Usage:` line format), so the offline unit suite can still
+ * exercise the batch and report behaviour with a fake runner; `goldfish.ts`
+ * owns the real child.
  */
+import { formatUsageLine, type ChildUsage } from "./child-events.ts";
 
 export type ReviewerStatus = "ok" | "timeout" | "error";
 
-/** What one `pi --print` child produced. `stderr` is the complete capture; the tail is what reports show. */
+/**
+ * What one `pi --mode json --no-session` child produced. `stderr` is the
+ * complete capture; the tail is what reports show. `usage`/`seconds` are the
+ * child's token usage and wall-clock time from its JSON event stream (JSON
+ * mode records them for every child, failed ones included).
+ */
 export interface GoldfishChildResult {
   status: ReviewerStatus;
   stdout: string;
@@ -17,6 +25,8 @@ export interface GoldfishChildResult {
   stderrTail?: string;
   exitCode?: number | null;
   errorMessage?: string;
+  usage?: ChildUsage;
+  seconds?: number;
 }
 
 /** One reviewer's final result in the batch, in input order. */
@@ -27,6 +37,8 @@ export interface ReviewerOutcome {
   exitCode?: number | null;
   errorMessage?: string;
   retried: boolean;
+  usage?: ChildUsage;
+  seconds?: number;
 }
 
 export const RETRIED_NOTE = "retried once after a rate limit";
@@ -49,18 +61,24 @@ const CODE_1302 = /(?<!\w)["']?code["']?\s*[:=]?\s*["']?1302(?!\w)|(?<!\w)(?:[\[
 
 /**
  * Whether a child's result looks like a provider rate limit: only for `error`,
- * decided over the complete stderr. Either a standalone HTTP `429` together
- * with rate-limit wording, or provider code `1302` in a code position.
+ * decided over the complete stderr and (JSON mode surfaces provider errors in
+ * the settled error message, not on stderr) the error message. Either a
+ * standalone HTTP `429` together with rate-limit wording, or provider code
+ * `1302` in a code position.
  */
-export function isRateLimited(result: Pick<GoldfishChildResult, "status" | "stderr">): boolean {
+export function isRateLimited(result: {
+  status: ReviewerStatus;
+  stderr?: string;
+  errorMessage?: string;
+}): boolean {
   if (result.status !== "error") {
     return false;
   }
-  const stderr = result.stderr ?? "";
-  if (CODE_1302.test(stderr)) {
+  const evidence = `${result.stderr ?? ""}\n${result.errorMessage ?? ""}`;
+  if (CODE_1302.test(evidence)) {
     return true;
   }
-  return HTTP_429.test(stderr) && RATE_LIMIT_WORDING.test(stderr);
+  return HTTP_429.test(evidence) && RATE_LIMIT_WORDING.test(evidence);
 }
 
 // ---------------------------------------------------------------------------
@@ -120,8 +138,8 @@ export async function runReviewerBatch<Plan>(
 }
 
 function toOutcome(result: GoldfishChildResult, retried: boolean): ReviewerOutcome {
-  const { status, stdout, stderrTail, exitCode, errorMessage } = result;
-  return { status, stdout, stderrTail, exitCode, errorMessage, retried };
+  const { status, stdout, stderrTail, exitCode, errorMessage, usage, seconds } = result;
+  return { status, stdout, stderrTail, exitCode, errorMessage, retried, usage, seconds };
 }
 
 function failedRetryOutcome(retry: GoldfishChildResult, first: GoldfishChildResult): ReviewerOutcome {
@@ -134,6 +152,9 @@ function failedRetryOutcome(retry: GoldfishChildResult, first: GoldfishChildResu
     exitCode: retry.exitCode,
     errorMessage: `${retry.errorMessage ?? "timed out"} (${RETRIED_NOTE}; first attempt: ${firstAttempt})`,
     retried: true,
+    // The final attempt's usage: it is the child whose status stands.
+    usage: retry.usage,
+    seconds: retry.seconds,
   };
 }
 
@@ -199,7 +220,12 @@ export function buildGoldfishReport(options: {
   for (const outcome of options.outcomes) {
     const standardNote = outcome.standard ? ` (standard: ${outcome.standard.canonicalName})` : "";
     const retriedNote = outcome.retried ? ` (${RETRIED_NOTE})` : "";
-    lines.push(`  - ${outcome.reviewer.canonicalName} (${outcome.status})${retriedNote}${standardNote}`);
+    const usageNote = outcome.usage
+      ? ` — ${formatUsageLine(outcome.usage, outcome.seconds ?? 0)}`
+      : "";
+    lines.push(
+      `  - ${outcome.reviewer.canonicalName} (${outcome.status})${retriedNote}${standardNote}${usageNote}`,
+    );
   }
   lines.push("");
   for (const outcome of options.outcomes) {
@@ -223,6 +249,21 @@ export function buildGoldfishReport(options: {
   return lines.join("\n");
 }
 
+/** One `<name> (<status>) — <Usage: …>` line per reviewer that recorded usage. */
+export function usageLines(
+  outcomes: Array<
+    Pick<ReviewerOutcome, "status" | "usage" | "seconds"> & {
+      reviewer: string | { canonicalName: string };
+    }
+  >,
+): string[] {
+  return outcomes.flatMap((o) => {
+    if (o.usage === undefined) return [];
+    const name = typeof o.reviewer === "string" ? o.reviewer : o.reviewer.canonicalName;
+    return [`${name} (${o.status}) — ${formatUsageLine(o.usage, o.seconds ?? 0)}`];
+  });
+}
+
 /** Per-reviewer detail for the tool result and the all-failed message: errorMessage, else stderrTail. */
 function outcomeDetail(outcome: ReviewerOutcome): string {
   return singleLine(outcome.errorMessage) || singleLine(outcome.stderrTail);
@@ -239,7 +280,11 @@ export function buildAllFailedMessage(outcomes: NamedOutcome[]): string {
     const status = o.retried ? `${o.status}, ${RETRIED_NOTE}` : o.status;
     return `${o.reviewer.canonicalName} (${status}): ${outcomeDetail(o) || "no output"}`;
   });
-  return `All ${outcomes.length} egm_goldfish reviewers failed.\n${lines.join("\n")}`;
+  return [
+    `All ${outcomes.length} egm_goldfish reviewers failed.`,
+    lines.join("\n"),
+    ...usageLines(outcomes),
+  ].join("\n");
 }
 
 /** The tool result's text: summary line, optional retried line, then one line per failed reviewer. */
@@ -263,5 +308,6 @@ export function buildToolResultText(options: {
       `Reviewer ${outcome.reviewer.canonicalName}: ${outcome.status}${retriedSuffix(outcome)} — ${outcomeDetail(outcome) || "no stderr captured"}`,
     );
   }
+  lines.push(...usageLines(options.outcomes));
   return lines.join("\n");
 }

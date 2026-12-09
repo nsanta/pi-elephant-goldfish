@@ -2,16 +2,22 @@
  * `egm_goldfish` async mode: result shaping, report-path reservation and the
  * in-flight pass registry. Pure module (node builtins and the package's
  * builtin-only modules only, including the import-free goldfish-review.ts,
- * whose `singleLine`, `ReviewerStatus` and `RETRIED_NOTE` are shared here so
- * the blocking and async paths cannot drift): the tool code in goldfish.ts
+ * whose `singleLine`, `ReviewerStatus`, `RETRIED_NOTE` and `usageLines` are
+ * shared here so the blocking and async paths cannot drift): the tool code in goldfish.ts
  * applies the host's file-mutation serialiser and `pi.sendMessage` around
  * these parts, and the blocking call's summary comes from here too.
  */
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { ChildUsage } from "./child-events.ts";
 import { nextAvailableReportPath } from "./artifact-dir.ts";
-import { RETRIED_NOTE, singleLine, type ReviewerStatus } from "./goldfish-review.ts";
+import {
+  RETRIED_NOTE,
+  singleLine,
+  usageLines,
+  type ReviewerStatus,
+} from "./goldfish-review.ts";
 
 /** `customType` of the one wake message a pass sends when its reviewers finish. */
 export const GOLDFISH_WAKE_CUSTOM_TYPE = "egm_goldfish_result";
@@ -33,6 +39,10 @@ export interface ReviewerOutcome {
   errorMessage?: string;
   /** Present (true) when the reviewer was rerun once after a rate limit. */
   retried?: boolean;
+  /** Token usage of the reviewer child, recorded from its JSON event stream. */
+  usage?: ChildUsage;
+  /** Wall-clock seconds the child ran. */
+  seconds?: number;
 }
 
 /** `details.reviewers` entry of the blocking call and of the wake. */
@@ -41,6 +51,13 @@ export interface ReviewerResult extends Tally {
   status: ReviewerStatus;
   /** Present (true) only for a reviewer that was retried after a rate limit. */
   retried?: true;
+  model?: string;
+  calls?: number;
+  input?: number;
+  cacheRead?: number;
+  output?: number;
+  cost?: number;
+  seconds?: number;
 }
 
 export interface WakeMessage {
@@ -137,13 +154,24 @@ export function tallySeverities(text: string): Tally {
   return tally;
 }
 
-/** Per-reviewer tallies in the caller's order. */
+/** Per-reviewer tallies in the caller's order, with each child's usage when recorded. */
 export function tallyOutcomes(outcomes: ReviewerOutcome[]): ReviewerResult[] {
   return outcomes.map((outcome) => ({
     reviewer: outcome.reviewer,
     status: outcome.status,
     ...(outcome.retried ? { retried: true as const } : {}),
     ...tallySeverities(outcome.stdout),
+    ...(outcome.usage
+      ? {
+          model: outcome.usage.model,
+          calls: outcome.usage.calls,
+          input: outcome.usage.input,
+          cacheRead: outcome.usage.cacheRead,
+          output: outcome.usage.output,
+          cost: outcome.usage.cost,
+          seconds: outcome.seconds,
+        }
+      : {}),
   }));
 }
 
@@ -184,6 +212,7 @@ export function buildSummaryLines(
     const retriedNote = failed.retried ? ` (${RETRIED_NOTE})` : "";
     lines.push(`Reviewer ${failed.reviewer}: ${failed.status}${retriedNote} — ${detail}`);
   }
+  lines.push(...usageLines(outcomes));
   return { okCount: countOk(outcomes), reviewers, text: lines.join("\n") };
 }
 
@@ -195,7 +224,12 @@ export function buildAllFailedText(outcomes: ReviewerOutcome[]): string {
       return `${o.reviewer} (${status}): ${singleLine(o.errorMessage) || singleLine(o.stderrTail) || "no output"}`;
     })
     .join("\n");
-  return `All ${outcomes.length} egm_goldfish reviewers failed.\n${tails}`;
+  const usage = usageLines(outcomes);
+  return [
+    `All ${outcomes.length} egm_goldfish reviewers failed.`,
+    tails,
+    ...(usage.length > 0 ? usage : []),
+  ].join("\n");
 }
 
 /** The wake for a finished pass: the handle line, then the blocking call's text. */

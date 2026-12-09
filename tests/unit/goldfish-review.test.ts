@@ -104,6 +104,16 @@ describe("isRateLimited: provider rate limit detection", () => {
     expect(result.stderrTail).not.toContain("429");
     expect(isRateLimited(result)).toBe(true);
   });
+
+  it("also inspects the error message, where JSON mode surfaces provider errors", () => {
+    expect(isRateLimited({ status: "error", errorMessage: "Provider error: 429 Too Many Requests" })).toBe(true);
+    expect(
+      isRateLimited({ status: "error", errorMessage: '{"code":"1302","message":"Rate limit reached for requests"}' }),
+    ).toBe(true);
+    expect(isRateLimited({ status: "error", errorMessage: "Provider error: code 1302" })).toBe(true);
+    expect(isRateLimited({ status: "error", errorMessage: "Provider error: file.ts:429:13" })).toBe(false);
+    expect(isRateLimited({ status: "error", errorMessage: "exited with code 1" })).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -380,6 +390,38 @@ describe("runReviewerBatch", () => {
     ]);
   });
 
+  it("carries the retry's usage and seconds into a successful retried outcome", async () => {
+    const usage = { model: "provider/model", calls: 2, input: 10, cacheRead: 0, output: 5, cost: 0.01 };
+    const runner = makeRunner({ a: [rateLimited(), child({ status: "ok", stdout: "A", usage, seconds: 7 })] });
+    const { wait, waits } = makeWait();
+    const [outcome] = await runReviewerBatch({
+      plans: ["a"],
+      run: runner.run,
+      concurrency: 1,
+      backoffMs: BACKOFF,
+      wait,
+    });
+    expect(waits).toEqual([BACKOFF]);
+    expect(outcome).toMatchObject({ status: "ok", retried: true, usage, seconds: 7 });
+  });
+
+  it("a failed retry carries the retry's usage and seconds, with the first attempt's tail", async () => {
+    const retryUsage = { calls: 1, input: 4, cacheRead: 0, output: 1, cost: 0 };
+    const first = rateLimited();
+    const runner = makeRunner({
+      a: [first, child({ status: "error", stderr: "second boom", stderrTail: "second boom", exitCode: 2, errorMessage: "exited with code 2", usage: retryUsage, seconds: 3 })],
+    });
+    const { wait } = makeWait();
+    const [outcome] = await runReviewerBatch({
+      plans: ["a"],
+      run: runner.run,
+      concurrency: 1,
+      backoffMs: BACKOFF,
+      wait,
+    });
+    expect(outcome).toMatchObject({ status: "error", retried: true, usage: retryUsage, seconds: 3, stderrTail: first.stderrTail });
+  });
+
   it("rejects without calling the wait or the runner again when the signal is aborted before the retry phase", async () => {
     const controller = new AbortController();
     const runner = makeRunner({ a: [rateLimited()] });
@@ -484,6 +526,30 @@ describe("buildGoldfishReport", () => {
     expect(report).toContain("## style (error)\n\n(no output)\n\n(stderr tail)\nboom\n\n(error: exited with code 1)");
     expect(report).not.toContain("retried");
   });
+
+  it("appends the Usage line to a reviewer's list entry, after the retried and standard notes", () => {
+    const report = buildGoldfishReport({
+      ...base,
+      outcomes: [
+        outcome(
+          "zoom_out",
+          {
+            status: "ok",
+            stdout: "Severity: Nit",
+            retried: true,
+            usage: { model: "provider/model", calls: 2, input: 10, cacheRead: 0, output: 5, cost: 0.5 },
+            seconds: 7,
+          },
+          "zoom-out-standard",
+        ),
+        outcome("style", { status: "ok", stdout: "No findings." }),
+      ],
+    });
+    expect(report).toContain(
+      "  - zoom_out (ok) (retried once after a rate limit) (standard: zoom-out-standard) — Usage: 2 calls, 10 in, 0 cache, 5 out, 7 s, model provider/model, cost 0.5\n",
+    );
+    expect(report).toContain("  - style (ok)\n");
+  });
 });
 
 describe("buildAllFailedMessage", () => {
@@ -493,6 +559,21 @@ describe("buildAllFailedMessage", () => {
       `All 2 egm_goldfish reviewers failed.\nzoom_out (error, retried once after a rate limit): ${singleLine(failedRetry("zoom_out").errorMessage)}\nstyle (timeout): no output`,
     );
     expect(message).toContain(`zoom_out (error, retried once after a rate limit): exited with code 1 (retried once after a rate limit; first attempt: exited with code 1 — ${FIRST_TAIL})`);
+  });
+
+  it("appends one Usage line per reviewer that recorded usage, after the reviewer lines", () => {
+    const message = buildAllFailedMessage([
+      failedRetry("zoom_out"),
+      outcome("style", {
+        status: "timeout",
+        usage: { calls: 1, input: 4, cacheRead: 0, output: 2, cost: 0 },
+        seconds: 3,
+      }),
+    ]);
+    const lines = message.split("\n");
+    expect(lines[0]).toBe("All 2 egm_goldfish reviewers failed.");
+    expect(lines.at(-1)).toBe("style (timeout) — Usage: 1 calls, 4 in, 0 cache, 2 out, 3 s");
+    expect(lines).toHaveLength(4);
   });
 });
 
@@ -526,5 +607,29 @@ describe("buildToolResultText", () => {
       "Findings written to /tmp/r.md. Reviewers: 1 ok, 1 failed. Findings tally: 0 Blocker, 0 Major, 1 Nit.",
       "Reviewer zoom_out: timeout — no stderr captured",
     ]);
+  });
+
+  it("appends one Usage line per reviewer that recorded usage, also for retried ones", () => {
+    const text = buildToolResultText({
+      reportPath: "/tmp/r.md",
+      okCount: 1,
+      outcomes: [
+        outcome("style", {
+          status: "ok",
+          retried: true,
+          usage: { model: "provider/model", calls: 2, input: 10, cacheRead: 0, output: 5, cost: 0.5 },
+          seconds: 7,
+        }),
+        failedRetry("zoom_out"),
+      ],
+      tally,
+    });
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("Findings written to /tmp/r.md. Reviewers: 1 ok, 1 failed. Findings tally: 0 Blocker, 0 Major, 1 Nit.");
+    expect(lines[1]).toBe("Retried once after a rate limit: style, zoom_out.");
+    expect(lines.at(-1)).toBe(
+      "style (ok) — Usage: 2 calls, 10 in, 0 cache, 5 out, 7 s, model provider/model, cost 0.5",
+    );
+    expect(lines).toHaveLength(4);
   });
 });
