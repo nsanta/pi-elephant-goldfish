@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `egm_goldfish` retries a reviewer child whose exit shows a provider rate limit (HTTP `429` with rate-limit wording, or provider code `1302`) exactly once, inside the same tool call, before reporting it as failed. The retry runs alone: every first attempt finishes, then each rate-limited reviewer waits `EGM_GOLDFISH_RETRY_BACKOFF_MS` (new, default `30000` ms) and is rerun one at a time with the same prompt, tools, timeout and abort signal. When the retry fails too, the report keeps the first attempt's stderr tail; the report, the tool result and `details` say which reviewers were `retried once after a rate limit`. Timeouts, aborts, spawn failures and other errors are not retried.
+
 ## [0.1.0] - 2026-11-23
 
 ### Added

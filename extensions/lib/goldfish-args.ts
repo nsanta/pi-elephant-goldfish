@@ -90,21 +90,31 @@ export function resolveToolArgs(params: {
 }
 
 /**
- * argv for one reviewer child: `--print --no-session --tools <list>` (argv
- * array, no shell), the guard extension and its cap flag, then the prompt.
+ * The guard/tool argv items both child argv shapes share: the validated
+ * `--tools` list, the guard extension and its cap flag. `buildChildArgs` wraps
+ * them in the pinned text-mode shape; `buildReviewerArgv` (child-events.ts)
+ * composes them onto the JSON-mode argv the runner spawns.
  */
-export function buildChildArgs(args: NormalizedToolArgs, prompt: string): string[] {
+export function childToolItems(args: NormalizedToolArgs): string[] {
   return [
-    "--print",
-    "--no-session",
     "--tools",
     args.tools,
     "-e",
     GUARD_EXTENSION_PATH,
     `--${GUARD_CAP_FLAG}`,
     String(args.maxToolCalls),
-    prompt,
   ];
+}
+
+/**
+ * argv for one reviewer child in text mode (`--print --no-session --tools
+ * <list>`, argv array, no shell), the guard extension and its cap flag, then
+ * the prompt. The runner spawns the JSON-mode composition of the same items
+ * (`buildReviewerArgv` in child-events.ts); this pinned shape stays the
+ * baseline the unit tests hold the tool items to.
+ */
+export function buildChildArgs(args: NormalizedToolArgs, prompt: string): string[] {
+  return ["--print", "--no-session", ...childToolItems(args), prompt];
 }
 
 export interface ToolCallCount {
@@ -148,14 +158,20 @@ export function stripMarkerLines(text: string): string {
     .join("\n");
 }
 
-/** `<reviewer> (<status>[, <n> tool calls][, cap reached])`, shared by the report lines. */
+/**
+ * `<reviewer> (<status>[, <n> tool calls][, cap reached][, <extra>])`, shared
+ * by the report lines. `extra` (e.g. the rate-limit retry note) is appended
+ * inside the parentheses when given.
+ */
 export function formatReviewerLabel(
   reviewer: string,
   status: string,
   count: ToolCallCount,
+  extra = "",
 ): string {
   const parts = [status];
   if (count.toolCalls !== null) parts.push(`${count.toolCalls} tool calls`);
   if (count.capReached) parts.push("cap reached");
+  if (extra) parts.push(extra);
   return `${reviewer} (${parts.join(", ")})`;
 }

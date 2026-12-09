@@ -188,7 +188,7 @@
 └────────┬─────────────────┬────────────────┬──────────────┬───────────┘
          │                 │                │              │
          ▼                 │                ▼              │
-  skills/egm-*/SKILL.md    │      spawns fresh `pi --print`    │
+  skills/egm-*/SKILL.md    │   spawns fresh `pi --mode json`   │
   (vendored upstream)      │      child processes              │
          │                 │                │                   │
          └─── instructs the model ─────► uses these tools ─────┘
@@ -246,7 +246,7 @@
       <h2>4. How Goldfish agents are created (<code>egm_goldfish</code>)</h2>
 
       <p>There are <strong>no registered agents</strong>. A Goldfish reviewer is a <strong>persona markdown
-      file</strong> plus a <strong>fresh <code>pi --print</code> subprocess</strong> with no session, no history,
+      file</strong> plus a <strong>fresh <code>pi --mode json --no-session</code> subprocess</strong> with no session, no history,
       and read-only tools. Its entire world is a prompt composed by the extension.</p>
 
       <pre><code>Model calls: egm_goldfish { reviewers: ["zoom_out","design_critic","style"],
@@ -283,12 +283,14 @@
 │   │ Rationale ... else exactly "No findings."             │     │
 │   └───────────────────────────────────────────────────────┘     │
 │                                                                 │
-│   spawn("pi", ["--print","--no-session",                        │
+│   spawn("pi", ["--mode","json","--no-session",                  │
 │                "--tools", tools || "read,grep,find,ls",         │
 │                "-e", goldfish-guard.ts,                         │
 │                "--egm-goldfish-max-tool-calls", maxToolCalls,   │
 │                prompt])                                         │
 │        cwd = workspace, stdout/stderr piped                     │
+│        JSON event stream on stdout: lib/child-events.ts reads   │
+│        the final text, usage per model, and the status          │
 │        timeout EGM_GOLDFISH_TIMEOUT_MS (default 900000 ms)      │
 │        on timeout/abort: SIGTERM → SIGKILL after 5s             │
 │        tool-call guard (maxToolCalls, default 40): at the cap   │
@@ -307,8 +309,9 @@
         │
         ▼
 Tool result to the model: ONLY the report path + a one-line summary
-("…5 ok, 0 failed. Findings tally: 1 Blocker, 3 Major, 2 Nit")
-plus per-reviewer tallies in `details` — artifact-first: full
+("…5 ok, 0 failed. Findings tally: 1 Blocker, 3 Major, 2 Nit"),
+per-reviewer tallies in `details`, and one `Usage:` line per reviewer
+(calls, tokens, seconds, model, cost) — artifact-first: full
 findings are never returned in the tool result.</code></pre>
 
       <p><strong>Why this yields genuinely zero-context reviewers:</strong> each child is a brand-new
@@ -322,7 +325,9 @@ findings are never returned in the tool result.</code></pre>
       <p>Failure handling: a child that exits nonzero, times out, or is aborted is
       encoded as <code>timeout</code>/<code>error</code> in the consolidated report (with a stderr tail);
       the tool only throws when <strong>all</strong> reviewers failed, so one flaky child never
-      discards the others' findings.</p>
+      discards the others' findings. A child whose exit shows a provider rate limit is rerun
+      once, alone, after <code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code>, and the report marks it
+      <code>retried once after a rate limit</code>.</p>
 
       <p>Narrowing and bounding: the caller can pass <code>tools</code> to narrow each child to a
       subset of <code>read,grep,find,ls</code> (anything wider is rejected before a child is spawned) and
@@ -333,7 +338,7 @@ findings are never returned in the tool result.</code></pre>
       it. After each call the guard writes one marker line to the child's stderr; the parent reads the
       last one for the reviewer's call count and <code>cap reached</code> mark, which appear on the
       report's per-reviewer lines. The markers are stripped from the stderr tail and never touch
-      stdout, which stays the findings.</p>
+      stdout, whose JSON event stream stays parseable.</p>
 
       <h2>5. Human gates (<code>egm_ask</code>)</h2>
 
@@ -471,6 +476,7 @@ flat:       &lt;artifact-dir&gt;/{concepts_brief,design_draft,*_report,bootstrap
           <tr><td><code>EGM_ARTIFACT_DIR</code></td><td>working directory</td><td>Artifact root directory (§9).</td></tr>
           <tr><td><code>EGM_GOLDFISH_TIMEOUT_MS</code></td><td><code>900000</code></td><td>Per-reviewer child timeout (§4).</td></tr>
           <tr><td><code>EGM_GOLDFISH_MAX_CONCURRENT</code></td><td><code>3</code></td><td>Max simultaneous reviewer children (§4).</td></tr>
+          <tr><td><code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code></td><td><code>30000</code></td><td>Wait before a reviewer child that died on a provider rate limit is rerun once, alone (§4).</td></tr>
           <tr><td><code>EGM_BOOTSTRAP_TIMEOUT_MS</code></td><td><code>900000</code></td><td>Per-worker child timeout (§6).</td></tr>
           <tr><td><code>EGM_BOOTSTRAP_MAX_CONCURRENT</code></td><td><code>3</code></td><td>Max simultaneous bootstrap workers (§6).</td></tr>
         </tbody>
