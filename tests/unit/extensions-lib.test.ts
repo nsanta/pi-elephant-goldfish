@@ -24,19 +24,41 @@
  *   tests in goldfish-args.test.ts and goldfish-guard.test.ts run
  *   unconditionally too, offline.
  *
- * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt and
- * runGoldfishChild are module-private and extensions/** is outside this test
- * suite's authorized edit surfaces, so they cannot be imported here. They are
- * exercised indirectly by the env-gated integration suite instead. The
- * summary shaping that used to live there (tallySeverities) moved to
- * goldfish-async.ts and is covered by tests/unit/goldfish-async.test.ts.
+ * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt is
+ * module-private, so it is exercised only by the env-gated integration suite.
+ * goldfish.ts's reviewer-child argv mapping (`thinking`/`model` ->
+ * `--thinking`/`--model`) and the thinking-level validation are covered by the
+ * host-gated block below with `node:child_process` mocked, so no real `pi` is
+ * spawned; the argv segments themselves are pinned host-free by
+ * tests/unit/child-events.test.ts against `buildReviewerArgv`. (tallySeverities
+ * moved to goldfish-async.ts and is covered by tests/unit/goldfish-async.test.ts.)
  */
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
+import { buildReviewerArgv } from "../../extensions/lib/child-events.ts";
+import { resolveToolArgs } from "../../extensions/lib/goldfish-args.ts";
 import { hostResolved } from "../helpers/host";
+
+// Every goldfish.ts child goes through this mock: it records the argv and
+// closes with code 0 right away, so no real `pi` runs in the unit suite.
+const spawnedArgv: string[][] = [];
+vi.mock("node:child_process", () => ({
+  spawn: vi.fn((_cmd: string, argv: string[]) => {
+    spawnedArgv.push(argv);
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      exitCode: 0,
+      kill: vi.fn(),
+    });
+    setImmediate(() => child.emit("close", 0, null));
+    return child;
+  }),
+}));
 
 import {
   formatAskOption,
@@ -919,5 +941,162 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
       );
       expect(violations).toEqual([]);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// goldfish.ts — reviewer child argv (host-gated, spawn mocked)
+// ---------------------------------------------------------------------------
+
+describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", () => {
+  const savedPath = process.env.PATH;
+  const savedArtifactEnv = {
+    EGM_ARTIFACT_DIR: process.env.EGM_ARTIFACT_DIR,
+    EGM_ARTIFACT_LAYOUT: process.env.EGM_ARTIFACT_LAYOUT,
+  };
+  let execute: (
+    params: Record<string, unknown>,
+    toolCallId: string,
+    signal: AbortSignal | undefined,
+    onUpdate: unknown,
+    ctx: { cwd: string },
+  ) => Promise<{ details: { reportPath: string } }>;
+  let workspace: string;
+
+  beforeAll(async () => {
+    const goldfish = await import("../../extensions/lib/goldfish.ts");
+    goldfish.registerGoldfishTool({
+      registerTool: (tool: { execute: typeof execute }) => {
+        execute = tool.execute;
+      },
+      on: () => () => {},
+    } as never);
+  });
+
+  beforeEach(() => {
+    spawnedArgv.length = 0;
+    // Keep the report inside the temp workspace whatever the shell has set.
+    delete process.env.EGM_ARTIFACT_DIR;
+    delete process.env.EGM_ARTIFACT_LAYOUT;
+    workspace = mkdtempSync(path.join(os.tmpdir(), "egm-goldfish-"));
+    writeFileSync(path.join(workspace, "design.md"), "# Design\n");
+  });
+
+  afterEach(() => {
+    rmSync(workspace, { recursive: true, force: true });
+    process.env.PATH = savedPath;
+    for (const [name, value] of Object.entries(savedArtifactEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  function run(params: Record<string, unknown>) {
+    return execute(
+      "call",
+      {
+        reviewers: ["zoom_out", "codebase_details"],
+        targetFile: "design.md",
+        ...params,
+      },
+      undefined,
+      undefined,
+      { cwd: workspace },
+    );
+  }
+
+  function expectPrompt(argv: string[]): string {
+    // The prompt is one argument: everything after the flags is a single string
+    // naming the persona file and the target document.
+    const prompt = argv.at(-1);
+    expect(argv.indexOf(prompt!)).toBe(argv.length - 1);
+    expect(prompt).toMatch(/^You are a Goldfish reviewer subagent/);
+    return prompt!;
+  }
+
+  it("with neither argument the argv is main's JSON-mode child plus the guard's tool items, then the prompt", async () => {
+    await run({});
+    expect(spawnedArgv).toHaveLength(2);
+    for (const argv of spawnedArgv) {
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), resolveToolArgs({})));
+      expect(argv).not.toContain("--thinking");
+      expect(argv).not.toContain("--model");
+    }
+  });
+
+  it("with thinking only every child gets `--thinking <level>` before the prompt", async () => {
+    await run({ thinking: "low" });
+    expect(spawnedArgv).toHaveLength(2);
+    for (const argv of spawnedArgv) {
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), { thinking: "low" }),
+      );
+      expect(argv).not.toContain("--model");
+    }
+  });
+
+  it("with model only every child gets `--model <value>` before the prompt", async () => {
+    await run({ model: "provider/id" });
+    expect(spawnedArgv).toHaveLength(2);
+    for (const argv of spawnedArgv) {
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), { model: "provider/id" }),
+      );
+      expect(argv).not.toContain("--thinking");
+    }
+  });
+
+  it("with both, `--thinking` comes before `--model`, the prompt is last", async () => {
+    await run({ thinking: "high", model: "provider/id" });
+    expect(spawnedArgv).toHaveLength(2);
+    for (const argv of spawnedArgv) {
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), {
+          thinking: "high",
+          model: "provider/id",
+        }),
+      );
+    }
+  });
+
+  it("a blank model (empty or whitespace) counts as absent; a padded one is trimmed", async () => {
+    await run({ model: "" });
+    await run({ model: "  " });
+    await run({ model: "  provider/id  " });
+    expect(spawnedArgv).toHaveLength(6);
+    for (const argv of spawnedArgv.slice(0, 4)) {
+      expect(argv).toEqual(buildReviewerArgv(expectPrompt(argv), resolveToolArgs({})));
+    }
+    for (const argv of spawnedArgv.slice(4)) {
+      expect(argv).toEqual(
+        buildReviewerArgv(expectPrompt(argv), resolveToolArgs({}), { model: "provider/id" }),
+      );
+    }
+  });
+
+  it("an invalid thinking level throws naming the value and all seven levels, spawning nothing", async () => {
+    for (const bad of ["ultra", "Low"]) {
+      spawnedArgv.length = 0;
+      await expect(run({ thinking: bad })).rejects.toThrow(/thinking level/);
+      await expect(run({ thinking: bad })).rejects.toThrow(new RegExp(`"${bad}"`));
+      for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max"]) {
+        await expect(run({ thinking: bad })).rejects.toThrow(new RegExp(`\\b${level}\\b`));
+      }
+      expect(spawnedArgv).toHaveLength(0);
+    }
+  });
+
+  it("the level check runs before the pi lookup: with PATH empty the level error wins", async () => {
+    process.env.PATH = "";
+    const error = await run({ thinking: "ultra" }).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/thinking level "ultra"/);
+    expect((error as Error).message).not.toMatch(/pi binary is unavailable/);
+    expect(spawnedArgv).toHaveLength(0);
+  });
+
+  it("writes no report when the level is rejected (a thrown call has no artifact)", async () => {
+    await expect(run({ thinking: "ultra" })).rejects.toThrow();
+    expect(existsSync(path.join(workspace, "egm"))).toBe(false);
   });
 });

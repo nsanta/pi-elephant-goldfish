@@ -19,15 +19,42 @@ import {
 /** Read-only tools a Goldfish reviewer child may use (the default tool list). */
 export const REVIEWER_TOOLS = DEFAULT_TOOLS;
 
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/** The seven pi thinking levels; `egm_goldfish` validates `thinking` against it before any child spawns. */
+export { THINKING_LEVELS };
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+/** Child options this repo's `egm_goldfish thinking`/`model` arguments map onto; unset keeps the calling session's settings. */
+export interface ChildOptions {
+  thinking?: ThinkingLevel;
+  model?: string;
+}
+
 /**
  * `pi --mode json --no-session --tools <list> <prompt>`: no session file, usage
  * on stdout. With tool arguments (from `egm_goldfish`'s validated `tools` and
  * `maxToolCalls`) the validated subset replaces the default list and the tool-call
- * guard extension with its cap flag are appended, still before the prompt.
+ * guard extension with its cap flag are appended, still before the prompt. The
+ * optional `thinking`/`model` child options then add a `--thinking <level>` /
+ * `--model <value>` segment, also before the prompt; unset keeps the calling
+ * session's settings.
  */
-export function buildReviewerArgv(prompt: string, toolArgs?: NormalizedToolArgs): string[] {
+export function buildReviewerArgv(
+  prompt: string,
+  toolArgs?: NormalizedToolArgs,
+  childOptions: ChildOptions = {},
+): string[] {
   const toolItems = toolArgs ? childToolItems(toolArgs) : ["--tools", REVIEWER_TOOLS];
-  return ["--mode", "json", "--no-session", ...toolItems, prompt];
+  const argv = ["--mode", "json", "--no-session", ...toolItems];
+  if (childOptions.thinking) {
+    argv.push("--thinking", childOptions.thinking);
+  }
+  if (childOptions.model) {
+    argv.push("--model", childOptions.model);
+  }
+  argv.push(prompt);
+  return argv;
 }
 
 export interface ChildUsage {

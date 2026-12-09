@@ -287,6 +287,8 @@
 │                "--tools", tools || "read,grep,find,ls",         │
 │                "-e", goldfish-guard.ts,                         │
 │                "--egm-goldfish-max-tool-calls", maxToolCalls,   │
+│     then optional args, in this order before the prompt:        │
+│     --thinking,<level>  --model,<id>   (both optional)          │
 │                prompt])                                         │
 │        cwd = workspace, stdout/stderr piped                     │
 │        JSON event stream on stdout: lib/child-events.ts reads   │

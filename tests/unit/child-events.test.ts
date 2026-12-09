@@ -78,6 +78,69 @@ describe("buildReviewerArgv", () => {
     ]);
     expect(GUARD_EXTENSION_PATH.endsWith("extensions/lib/goldfish-guard.ts")).toBe(true);
   });
+
+  it("appends `--thinking <level>` before the prompt when thinking is set", () => {
+    expect(buildReviewerArgv("<prompt>", undefined, { thinking: "low" })).toEqual([
+      "--mode",
+      "json",
+      "--no-session",
+      "--tools",
+      "read,grep,find,ls",
+      "--thinking",
+      "low",
+      "<prompt>",
+    ]);
+  });
+
+  it("appends `--model <value>` before the prompt when model is set", () => {
+    expect(buildReviewerArgv("<prompt>", undefined, { model: "provider/id" })).toEqual([
+      "--mode",
+      "json",
+      "--no-session",
+      "--tools",
+      "read,grep,find,ls",
+      "--model",
+      "provider/id",
+      "<prompt>",
+    ]);
+  });
+
+  it("puts the tool items first, then `--thinking`, then `--model`, prompt last", () => {
+    expect(
+      buildReviewerArgv("<prompt>", { tools: "read,find", maxToolCalls: 12 }, {
+        thinking: "high",
+        model: "provider/id",
+      }),
+    ).toEqual([
+      "--mode",
+      "json",
+      "--no-session",
+      "--tools",
+      "read,find",
+      "-e",
+      GUARD_EXTENSION_PATH,
+      "--egm-goldfish-max-tool-calls",
+      "12",
+      "--thinking",
+      "high",
+      "--model",
+      "provider/id",
+      "<prompt>",
+    ]);
+  });
+
+  it("treats no model and an empty model as absent (execute trims first)", () => {
+    for (const model of [undefined, ""]) {
+      expect(buildReviewerArgv("<prompt>", undefined, { thinking: undefined, model })).toEqual([
+        "--mode",
+        "json",
+        "--no-session",
+        "--tools",
+        "read,grep,find,ls",
+        "<prompt>",
+      ]);
+    }
+  });
 });
 
 describe("childText", () => {

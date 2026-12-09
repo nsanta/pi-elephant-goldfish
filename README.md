@@ -186,6 +186,32 @@ Agree on a short kebab-case `<feature-slug>` per design at the first gate and re
 that design's brief, draft, and reports (pass it as `egm_goldfish`'s `slug` parameter).
 Set `EGM_ARTIFACT_LAYOUT=flat` to restore the legacy flat layout.
 
+### Reviewer child model and thinking level
+
+These are `egm_goldfish` tool arguments, not environment variables. Each spawned
+reviewer child is a fresh `pi --mode json --no-session` process, and without these
+arguments it inherits the calling session's model and thinking level.
+
+- `thinking`: one of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, passed to
+  every reviewer child as `--thinking <level>`. Omit it to inherit the session's level. Any
+  other value is rejected before a child is spawned.
+- `model`: the model every reviewer child runs on, as `provider/id` or any model pattern pi
+  resolves, passed as `--model <value>`. Omit it to inherit the session's model. A `:<level>`
+  suffix keeps pi's own shorthand meaning; an explicit `thinking` argument still wins.
+
+The level sets the cost of a review more than the reading list does. Measured on one spec
+pass with three reviewer personas run in parallel (`zoom_out` with a document standard,
+`codebase_details`, `comprehension`), same prompt, tools, working directory and model
+(`zai/glm-5.4`):
+
+| `thinking` | LLM calls | Tokens (total / uncached) | Wall | Output that is reasoning |
+| --- | --- | --- | --- | --- |
+| `high` | 50 | 2.06M / 303K | 8.5 min | 88% |
+| `low` | 12 | 211K / 81K | 80 s | — |
+
+The findings differed in kind: `high` found a logic gap, `low` a compliance miss at a higher
+severity. So the right level is the caller's decision, not a global default.
+
 ## How it works
 
 - Each `/egm-*` command loads the vendored skill's `SKILL.md` (frontmatter stripped) as your
