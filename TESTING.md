@@ -28,8 +28,10 @@ clone, vendored-content adaptation invariants and `adapt-pi.mjs` sync fidelity
 (`tests/unit/extensions-lib.test.ts`, including the host-free bootstrap core),
 the shared child runner and output capture
 (`child-process.test.ts`, `child-stream.test.ts`), the bootstrap write guard
-(`bootstrap-guard.test.ts`), the factory text helpers
-(`factory-text.test.ts`), and the package manifest (`tests/unit/manifest.test.ts`).
+(`bootstrap-guard.test.ts`), the Goldfish prompt/report helpers
+(`goldfish-report.test.ts`), the factory text helpers (`factory-text.test.ts`),
+the dashboard helpers (`dashboard-core.test.ts`), and the package manifest
+(`tests/unit/manifest.test.ts`).
 
 ### Typecheck
 
@@ -88,7 +90,7 @@ behavior, or written artifact).
 | 4 — Bootstrap swarm | full pipeline on the 6-dir fixture: 10 contract files, 4/4 workers ok, root roll-up ok, 0 verification violations; >15-dir safety gate fired on the 16-dir tree with no workers spawned; pure-function unit tests caught 2 real bugs pre-integration | independent verifier 5/6 PASS + 1 dispositioned; commit `bbb2b7e` | 2026-10-28 | PASS |
 | R — Re-verification (E2E tier) | env-gated integration suite on pi 1.5.2 (newer than the 1.4.0 baseline): `/egm-version` RPC disposition `handled`; `/egm-review` no-args workflow start handled with the assistant asking for the target document; one real zero-context zoom_out reviewer over the fixture returned exit 0 and a report with `Severity:` lines | `EGM_E2E=1 npx vitest run tests/integration`: 3/3 passed (212.6s test time); one vitest-worker `onTaskUpdate` timeout observed after the run (harness artifact, not a test failure) | 2026-11-16 | PASS |
 | S — Structured artifact layout | T1–T3 unit evidence: 18 new tests pinning layout resolution (default `structured`, `EGM_ARTIFACT_LAYOUT=flat`, marker lines, unrecognized-value skip), slug normalization, `egm/<slug>/` report placement with collision suffix, bootstrap `egm/bootstrap/` destination, and the per-skill layout-header invariant; flat-mode differential vs the pre-feature code (baseline `9d22806`, scratch extraction, symmetric write/advance protocol): 15/15 identical — marker-scan refactor, flat report resolution, and collision sequences behavior-identical; E2E on pi 1.5.2: real zoom_out reviewer with `slug: "layout-probe"` wrote under `<artifact-dir>/egm/layout-probe/` with the artifact root clean | `npm test` 103 unit PASS; `EGM_E2E=1`: run A smoke 2/2 PASS + goldfish FAIL (model-side tool-call variance, detail not retained), runs B–C goldfish PASS — 2/3 green over 3 runs; one vitest-worker `onTaskUpdate` timeout artifact after each run (not a test failure); commits `7ebac95`, `e956f51`, `4414035`, `9a3f1c7` | 2026-11-16 | PASS (flat compat: differential PASS) |
-| H — Hardening (paths, guard, runner) | Unit evidence for path confinement, symlink/traversal rejection, bootstrap path/link validation, write-guard fake-API behavior, shared child runner (exit/timeout/abort/ENOENT), bounded output capture, factory text helpers, state/ask payload guards; typecheck clean; dashboard smoke (200 `/jobs/`, 403 foreign Host, 404 traversal); `EGM_E2E=1` not run (spends quota), and the bootstrap guard is verified with a fake extension API rather than a live worker child | `npm run typecheck` clean; `npm test` 132 passed / 3 skipped; `npm run check:content` green; commits `c8c09d4`, `50d19d0`, `78e5630`, `9f2b7cd`, `456e5b7` | 2026-12-16 | PASS (E2E not run) |
+| H — Hardening (paths, guard, runner) | Unit evidence for path confinement, symlink/traversal rejection, bootstrap path/link validation, write-guard fake-API behavior, shared child runner (exit/timeout/abort/ENOENT), bounded output capture, factory text helpers, Goldfish prompt/report helpers, dashboard helpers (host allowlist, realpath confinement, listings), state/ask payload guards; typecheck clean; dashboard smoke (200 `/jobs/`, 403 foreign Host, 404 traversal); `EGM_E2E=1` not run (spends quota), and the bootstrap guard is verified with a fake extension API rather than a live worker child | `npm run typecheck` clean; `npm test` 144 passed / 3 skipped; `npm run check:content` green; commits `c8c09d4`, `50d19d0`, `78e5630`, `9f2b7cd`, `456e5b7`, `acccfdd`, `37e9e14` | 2026-12-16 | PASS (E2E not run) |
 
 ### Skill-load and workflow-start verification
 

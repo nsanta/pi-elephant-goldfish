@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file. The format is b
 - `egm_bootstrap` validates worker-returned paths, rejects contract files/links escaping the target tree, and writes reports atomically with unique names; pure discovery/pruning/verification logic moved to `extensions/lib/bootstrap-core.ts`.
 - Factory job ids and `job.json` ids are validated, malformed session JSONL lines are skipped, and `job egm import` requires a regular file; the dashboard checks the loopback `Host`, confines files by realpath, validates job ids, and sends `nosniff`.
 - Skill harness pointer updated to `docs/pi.html` via `scripts/adapt-pi.mjs`; `scripts/sync-upstream.sh` adapts in staging and swaps vendored trees only on success.
+- Goldfish prompt/severity/report helpers and dashboard listing/containment helpers extracted into pure modules with direct unit tests; severity tally now also recognizes bold `**Severity:** Level` markers.
 
 ## [0.2.0] - 2026-12-09
 
