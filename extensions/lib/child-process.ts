@@ -144,8 +144,8 @@ export function runChildProcess(options: RunChildOptions): Promise<ChildResult> 
       killChildEscalating(child);
     }, timeoutMs);
 
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
+    child.stdout?.setEncoding?.("utf8");
+    child.stderr?.setEncoding?.("utf8");
     child.stdout?.on("data", (chunk: string) => {
       stdout = appendCapped(stdout, chunk, MAX_CHILD_STDOUT_CHARS);
     });
