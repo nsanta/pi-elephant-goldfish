@@ -5,7 +5,7 @@
  * (<package>/extensions/lib/paths.ts -> <package>), so vendored agents/ and
  * resources/ trees resolve no matter where the package is installed.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -106,6 +106,53 @@ function canonicalFromPath(filePath: string): string {
   return base.replace(/\.(md|markdown)$/i, "");
 }
 
+/** True when `target` is lexically inside `root` (or equal to it). */
+function isWithin(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+function realpathOrResolve(target: string): string {
+  try {
+    return realpathSync(target);
+  } catch {
+    return path.resolve(target);
+  }
+}
+
+function containedInAny(target: string, roots: string[]): boolean {
+  const realTarget = realpathOrResolve(target);
+  return roots.some((root) => isWithin(realpathOrResolve(root), realTarget));
+}
+
+/**
+ * Resolve and validate a free-form persona/standard path: it must resolve to
+ * a regular file inside the workspace or the package root (never a traversal
+ * or symlink escape, never a directory).
+ */
+function resolveFilePath(
+  name: string,
+  workspaceRoot: string,
+  label: "Reviewer persona" | "Document standard",
+): string {
+  const absolutePath = path.isAbsolute(name)
+    ? path.resolve(name)
+    : path.resolve(workspaceRoot, name);
+  if (!containedInAny(absolutePath, [workspaceRoot, PACKAGE_ROOT])) {
+    throw new Error(`${label} path escapes the workspace and package roots: ${absolutePath}`);
+  }
+  let isFile = false;
+  try {
+    isFile = statSync(absolutePath).isFile();
+  } catch {
+    throw new Error(`${label} file not found: ${absolutePath}`);
+  }
+  if (!isFile) {
+    throw new Error(`${label} is not a regular file: ${absolutePath}`);
+  }
+  return absolutePath;
+}
+
 function resolveFromTable(
   name: string,
   table: AliasEntry[],
@@ -145,11 +192,8 @@ export function resolvePersona(
   if (rejection) {
     throw new Error(rejection);
   }
-  if (name.includes("/")) {
-    const absolutePath = path.isAbsolute(name) ? name : path.resolve(workspaceRoot, name);
-    if (!existsSync(absolutePath)) {
-      throw new Error(`Reviewer persona file not found: ${absolutePath}`);
-    }
+  if (name.includes("/") || name.includes("\\")) {
+    const absolutePath = resolveFilePath(name, workspaceRoot, "Reviewer persona");
     return { absolutePath, canonicalName: canonicalFromPath(absolutePath) };
   }
   return resolveFromTable(name, PERSONA_TABLE, "persona");
@@ -165,11 +209,8 @@ export function resolveStandard(
   name: string,
   workspaceRoot: string = process.cwd(),
 ): ResolvedResource {
-  if (name.includes("/")) {
-    const absolutePath = path.isAbsolute(name) ? name : path.resolve(workspaceRoot, name);
-    if (!existsSync(absolutePath)) {
-      throw new Error(`Document standard file not found: ${absolutePath}`);
-    }
+  if (name.includes("/") || name.includes("\\")) {
+    const absolutePath = resolveFilePath(name, workspaceRoot, "Document standard");
     return { absolutePath, canonicalName: canonicalFromPath(absolutePath) };
   }
   return resolveFromTable(name, STANDARD_TABLE, "standard");

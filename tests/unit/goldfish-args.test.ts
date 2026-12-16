@@ -192,7 +192,9 @@ describe("readMarker", () => {
   });
 
   it("several markers -> the last wins", () => {
-    const text = [formatMarker(1, false), formatMarker(2, false), formatMarker(3, false)].join("\n");
+    const text = [formatMarker(1, false), formatMarker(2, false), formatMarker(3, false)].join(
+      "\n",
+    );
     expect(readMarker(text)).toEqual({ toolCalls: 3, capReached: false });
   });
 
@@ -223,7 +225,10 @@ describe("readMarker", () => {
   });
 
   it("tolerates CRLF line endings", () => {
-    expect(readMarker(formatMarker(2, false) + "\r\n")).toEqual({ toolCalls: 2, capReached: false });
+    expect(readMarker(formatMarker(2, false) + "\r\n")).toEqual({
+      toolCalls: 2,
+      capReached: false,
+    });
   });
 });
 

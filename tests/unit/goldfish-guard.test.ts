@@ -107,7 +107,7 @@ describe("goldfish guard (fake extension API)", () => {
     const refused = toolCall({ toolName: "read" }, {}) as { block?: boolean; reason?: string };
     expect(refused.block).toBe(true);
     expect(typeof refused.reason).toBe("string");
-    expect(refused.reason.length).toBeGreaterThan(0);
+    expect(refused.reason?.length ?? 0).toBeGreaterThan(0);
   });
 
   it("a refused call does not change the count", () => {

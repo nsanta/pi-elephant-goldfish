@@ -19,8 +19,6 @@
  * batch resolves the pass writes the report and wakes the session with one
  * message (goldfish-async.ts holds the pure shaping).
  */
-import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -33,6 +31,7 @@ import {
   nextAvailableReportPath,
   resolveArtifactPath,
 } from "./artifact-dir.ts";
+import { PI_UNAVAILABLE_GUIDANCE, findPiBinary, runChildProcess } from "./child-process.ts";
 import {
   buildAllFailedMessage,
   buildGoldfishReport,
@@ -40,7 +39,6 @@ import {
   runReviewerBatch,
   type GoldfishChildResult,
   type ReviewerOutcome as BatchReviewerOutcome,
-  type ReviewerStatus,
 } from "./goldfish-review.ts";
 import {
   buildAsyncStartedResult,
@@ -55,6 +53,7 @@ import {
   runsAsync,
   tallySeverities,
 } from "./goldfish-async.ts";
+import { buildChildPrompt } from "./goldfish-report.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
 import {
   readMarker,
@@ -71,10 +70,6 @@ import {
 } from "./child-events.ts";
 
 const STDERR_TAIL_CHARS = 500;
-const KILL_ESCALATION_MS = 5_000;
-
-const PI_UNAVAILABLE_GUIDANCE =
-  "The pi binary is unavailable, so zero-context Goldfish review cannot run. Stop and tell the user: a review in the same context is not a Goldfish review.";
 
 const GoldfishParams = Type.Object({
   reviewers: Type.Array(Type.String(), {
@@ -138,14 +133,17 @@ const GoldfishParams = Type.Object({
   slug: Type.Optional(
     Type.String({
       description:
-      "Feature slug for the structured artifact layout (kebab-cased; e.g. the design's short name). Structured mode (the default) writes the report to <artifact-dir>/egm/<slug>/; ignored in flat mode.",
+        "Feature slug for the structured artifact layout (kebab-cased; e.g. the design's short name). Structured mode (the default) writes the report to <artifact-dir>/egm/<slug>/; ignored in flat mode.",
     }),
   ),
   thinking: Type.Optional(
-    Type.Union(THINKING_LEVELS.map((level) => Type.Literal(level)), {
-      description:
-        "Thinking level for every reviewer child, passed as `--thinking <level>`: one of off, minimal, low, medium, high, xhigh, max. Omit to make each child inherit the calling session's thinking level. Higher levels cost many more tokens and minutes; see README > Configuration for the measurement.",
-    }),
+    Type.Union(
+      THINKING_LEVELS.map((level) => Type.Literal(level)),
+      {
+        description:
+          "Thinking level for every reviewer child, passed as `--thinking <level>`: one of off, minimal, low, medium, high, xhigh, max. Omit to make each child inherit the calling session's thinking level. Higher levels cost many more tokens and minutes; see README > Configuration for the measurement.",
+      },
+    ),
   ),
   model: Type.Optional(
     Type.String({
@@ -186,55 +184,19 @@ function toSummaryOutcome(outcome: Outcome): SummaryReviewerOutcome {
   };
 }
 
-/** Locate an executable `pi` on PATH; null when unresolvable. */
-function findPiBinary(): string | null {
-  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    const candidate = path.join(dir, "pi");
-    try {
-      fsAccessOk(candidate);
-      return candidate;
-    } catch {
-      // Not executable here; keep scanning.
-    }
-  }
-  return null;
-}
-
-function fsAccessOk(file: string): void {
-  accessSync(file, constants.X_OK);
-}
-
-function killChildEscalating(child: ReturnType<typeof spawn>): void {
-  try {
-    child.kill("SIGTERM");
-  } catch {
-    // Already gone.
-  }
-  const escalation = setTimeout(() => {
-    try {
-      child.kill("SIGKILL");
-    } catch {
-      // Already gone.
-    }
-  }, KILL_ESCALATION_MS);
-  escalation.unref?.();
-  child.once("close", () => clearTimeout(escalation));
-}
-
 /**
- * Run one `pi --mode json --no-session` reviewer child. Resolves (never
- * rejects); failures are encoded in `status`. Kills the child on timeout
- * (SIGTERM then SIGKILL after 5s) and on outer abort. The JSON event stream on
- * stdout yields the review text, the usage and, for a child that exits 0, the
- * status (JSON mode exits 0 on a failed final message). The child's executed
- * tool calls come from the guard's stderr markers only.
+ * Run one `pi --mode json --no-session` reviewer child through the shared
+ * child-process runner (argv array, timeout/abort escalation, bounded output).
+ * The JSON event stream on stdout yields the review text, the usage and, for
+ * a child that exits 0, the status (JSON mode exits 0 on a failed final
+ * message). The child's executed tool calls come from the guard's stderr
+ * markers only.
  *
  * `childOptions.thinking` / `childOptions.model` become a `--thinking <level>`
  * / `--model <value>` segment in `buildReviewerArgv`'s argv (after the tool
  * items); when unset the child inherits the calling session's settings.
  */
-function runGoldfishChild(
+async function runGoldfishChild(
   piBinary: string,
   prompt: string,
   toolArgs: NormalizedToolArgs,
@@ -243,124 +205,33 @@ function runGoldfishChild(
   signal: AbortSignal | undefined,
   childOptions: { thinking?: ThinkingLevel; model?: string } = {},
 ): Promise<GoldfishChildResult> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let timedOut = false;
-    const startedAt = Date.now();
-    let stdout = "";
-    let stderr = "";
-
-    const child = spawn(piBinary, buildReviewerArgv(prompt, toolArgs, childOptions), {
-      cwd: workspaceRoot,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-
-    const finish = (status: ReviewerStatus, errorMessage?: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      signal?.removeEventListener("abort", onOuterAbort);
-      const settledChild = settleChild(
-        { status, errorMessage },
-        stdout,
-        elapsedSeconds(startedAt, Date.now()),
-      );
-      resolve({
-        status: settledChild.status,
-        errorMessage: settledChild.errorMessage,
-        stdout: settledChild.text,
-        stderr: stderr,
-        stderrTail: stderr ? stripMarkerLines(stderr).slice(-STDERR_TAIL_CHARS) : undefined,
-        exitCode: child.exitCode,
-        usage: settledChild.usage,
-        seconds: settledChild.seconds,
-        calls: readMarker(stderr),
-      });
-    };
-
-    const onOuterAbort = () => killChildEscalating(child);
-    signal?.addEventListener("abort", onOuterAbort, { once: true });
-
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      killChildEscalating(child);
-    }, timeoutMs);
-
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-
-    child.on("error", (err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") {
-        finish("error", PI_UNAVAILABLE_GUIDANCE);
-        return;
-      }
-      finish("error", err.message);
-    });
-
-    child.on("close", (code, signalName) => {
-      if (signal?.aborted) {
-        finish("error", "aborted by user");
-        return;
-      }
-      if (timedOut) {
-        finish("timeout");
-        return;
-      }
-      if (code === 0) {
-        finish("ok");
-        return;
-      }
-      finish(
-        "error",
-        `exited with code ${code ?? "null"}${signalName ? ` (signal ${signalName})` : ""}`,
-      );
-    });
+  const startedAt = Date.now();
+  const result = await runChildProcess({
+    binary: piBinary,
+    args: buildReviewerArgv(prompt, toolArgs, childOptions),
+    cwd: workspaceRoot,
+    timeoutMs,
+    signal,
+    unavailableGuidance: PI_UNAVAILABLE_GUIDANCE,
   });
-}
-
-function buildChildPrompt(options: {
-  personaPath: string;
-  standardPath?: string;
-  mode: "review" | "brainstorm";
-  targetFile: string;
-  range?: string;
-  semanticTarget?: string;
-  goldfishContext?: string[];
-}): string {
-  const lines: string[] = [];
-  lines.push(
-    "You are a Goldfish reviewer subagent: strictly read-only, zero prior conversation context, no chitchat, no narration of your tool usage.",
+  const settledChild = settleChild(
+    { status: result.status, errorMessage: result.errorMessage },
+    result.stdout,
+    elapsedSeconds(startedAt, Date.now()),
   );
-  lines.push(`First read your persona definition at ${options.personaPath} and adopt it fully.`);
-  if (options.standardPath) {
-    lines.push(`Then read the evaluation standard at ${options.standardPath} and enforce it.`);
-  }
-  lines.push(`Mode: ${options.mode}.`);
-  const targetParts = [`Target document: ${options.targetFile}`];
-  targetParts.push(`[range: ${options.range ?? "full file"}]`);
-  if (options.semanticTarget) {
-    targetParts.push(`[semantic target: ${options.semanticTarget}]`);
-  }
-  lines.push(targetParts.join(" "));
-  if (options.goldfishContext && options.goldfishContext.length > 0) {
-    lines.push(
-      `Baseline reading list (read these before judging): ${options.goldfishContext.join(", ")}`,
-    );
-  }
-  lines.push(
-    `Audit the target per your persona${options.standardPath ? " and standard" : ""} and report findings as your FINAL message, each in exactly this format:`,
-  );
-  lines.push("Severity: Blocker|Major|Nit");
-  lines.push("Scope: <line range or section heading>");
-  lines.push("Description: <the gap>");
-  lines.push("Rationale: <why it matters and what to do>");
-  lines.push("Findings only. If you find none, your final message must be exactly: No findings.");
-  return lines.join("\n");
+  return {
+    status: settledChild.status,
+    errorMessage: settledChild.errorMessage,
+    stdout: settledChild.text,
+    stderr: result.stderr,
+    stderrTail: result.stderr
+      ? stripMarkerLines(result.stderr).slice(-STDERR_TAIL_CHARS)
+      : undefined,
+    exitCode: result.exitCode,
+    usage: settledChild.usage,
+    seconds: settledChild.seconds,
+    calls: readMarker(result.stderr),
+  };
 }
 
 /**
@@ -552,9 +423,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
           {
             type: "text",
             text:
-              params.async === true
-                ? `${resultText}\n${buildOneShotNotice(ctx.mode)}`
-                : resultText,
+              params.async === true ? `${resultText}\n${buildOneShotNotice(ctx.mode)}` : resultText,
           },
         ],
         details: {

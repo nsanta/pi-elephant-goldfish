@@ -26,7 +26,10 @@ export default function goldfishGuard(pi: ExtensionAPI): void {
   let cap: number | null | undefined;
   let executed = 0;
 
-  pi.registerFlag(GUARD_CAP_FLAG, { type: "string", description: "Tool-call cap per Goldfish reviewer" });
+  pi.registerFlag(GUARD_CAP_FLAG, {
+    type: "string",
+    description: "Tool-call cap per Goldfish reviewer",
+  });
 
   pi.on("tool_call", () => {
     // Read the cap once, the first time a call arrives (flags are set after loading).

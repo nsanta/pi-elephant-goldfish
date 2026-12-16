@@ -44,6 +44,43 @@ function serializeState(data: unknown): string | undefined {
   }
 }
 
+/** Upper bound on the serialized JSON persisted per egm_state entry (16 KiB). */
+export const MAX_STATE_BYTES = 16 * 1024;
+
+export interface StateValidation {
+  ok: boolean;
+  json?: string;
+  error?: string;
+}
+
+/**
+ * Validate an egm_state value: a plain JSON object (not an array or scalar)
+ * that serializes within the size cap. Keeps durable session entries compact
+ * and rejects accidental document dumps or non-JSON values.
+ */
+export function validateStateValue(value: unknown): StateValidation {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ok: false, error: "state value must be a JSON object (not an array or scalar)" };
+  }
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(value);
+  } catch {
+    return { ok: false, error: "state value is not JSON-serializable" };
+  }
+  if (typeof json !== "string") {
+    return { ok: false, error: "state value is not JSON-serializable" };
+  }
+  const bytes = Buffer.byteLength(json, "utf8");
+  if (bytes > MAX_STATE_BYTES) {
+    return {
+      ok: false,
+      error: `state value is ${bytes} bytes; the limit is ${MAX_STATE_BYTES} bytes`,
+    };
+  }
+  return { ok: true, json };
+}
+
 /** Return the most recently saved state on the current branch, or undefined. */
 export function readLastSavedState(ctx: ExtensionToolContext): string | undefined {
   try {
@@ -86,6 +123,18 @@ export function registerStateTool(pi: ExtensionAPI): void {
         if (params.value === undefined) {
           return {
             content: [{ type: "text", text: "Error: action 'set' requires a value." }],
+            details: { action: "set", saved: false },
+          };
+        }
+        const validated = validateStateValue(params.value);
+        if (!validated.ok) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Error: ${validated.error}. Keep state to a compact JSON object (no credentials or document bodies).`,
+              },
+            ],
             details: { action: "set", saved: false },
           };
         }

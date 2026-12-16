@@ -6,7 +6,7 @@
  *   "CLAUDE_PLUGIN_ROOT" and "ask_question" must not appear anywhere under
  *   skills/.
  * - The Pi tool names (egm_bootstrap / egm_goldfish / egm_ask) and the Pi
- *   harness guide pointer (docs/pi.md) must be present in the right skills.
+ *   harness guide pointer (docs/pi.html) must be present in the right skills.
  * - Sync idempotence: the vendored skills/ tree must be byte-identical to the
  *   result of running scripts/adapt-pi.mjs over a pristine upstream skills
  *   tree — and running the script twice changes nothing.
@@ -36,7 +36,8 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SKILLS_DIR = path.join(REPO_ROOT, "skills");
-const UPSTREAM_ROOT = "/home/nicolas/projects/elephant-goldfish-model";
+const UPSTREAM_ROOT =
+  process.env.EGM_UPSTREAM ?? path.resolve(REPO_ROOT, "..", "elephant-goldfish-model");
 const upstreamCloneExists = existsSync(path.join(UPSTREAM_ROOT, "skills"));
 
 function skillDirs(): string[] {
@@ -90,10 +91,12 @@ describe("adaptation invariants", () => {
     },
   );
 
-  it("every skills/*/SKILL.md mentions docs/pi.md", () => {
+  it("every skills/*/SKILL.md mentions docs/pi.html", () => {
     for (const dir of skillDirs()) {
       const content = readFileSync(path.join(SKILLS_DIR, dir, "SKILL.md"), "utf8");
-      expect(content, `skills/${dir}/SKILL.md does not mention docs/pi.md`).toContain("docs/pi.md");
+      expect(content, `skills/${dir}/SKILL.md does not mention docs/pi.html`).toContain(
+        "docs/pi.html",
+      );
     }
   });
 

@@ -2,46 +2,44 @@
  * Pure-function tests for the extension library modules.
  *
  * - paths.ts (resolvePersona/resolveStandard) and artifact-dir.ts
- *   (resolveArtifactDir) and commands.ts (stripFrontmatter/buildCommandPayload)
- *   import only node builtins at runtime: they run unconditionally.
- * - goldfish.ts's argument handling and tool-call guard have their own files,
- *   tests/unit/goldfish-args.test.ts and tests/unit/goldfish-guard.test.ts,
- *   which need no host package either.
- * - bootstrap.ts value-imports `typebox`, so its tests are gated with
+ *   (resolveArtifactDir), commands.ts (stripFrontmatter/buildCommandPayload),
+ *   bootstrap-core.ts, child-process.ts, child-stream.ts, goldfish-report.ts,
+ *   goldfish-review.ts, goldfish-async.ts, goldfish-args.ts and
+ *   goldfish-guard.ts import only node builtins at runtime: their tests run
+ *   unconditionally.
+ * - state.ts value-imports `typebox`, so its tests are gated with
  *   describe.skipIf(!hostResolved): when the local pi installation cannot be
  *   resolved (see vitest.config.ts), the aliases are unset and importing the
  *   module would fail.
  *
- * - goldfish-review.ts (rate-limit detection, the reviewer batch, the report
- *   and tool-result builders) and goldfish-async.ts (the async shaping, the
- *   pass registry and the completion step) import only node builtins: their
- *   tests in goldfish-review.test.ts and goldfish-async.test.ts run
- *   unconditionally too, offline.
- * - goldfish-args.ts (the `tools` normalisation and validation, the
- *   `maxToolCalls` cap, the child argv, the guard's stderr marker and the
- *   reviewer label) and goldfish-guard.ts (the child extension, driven with a
- *   fake API object) also import only node builtins (paths.ts included): their
- *   tests in goldfish-args.test.ts and goldfish-guard.test.ts run
- *   unconditionally too, offline.
- *
- * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt is
- * module-private, so it is exercised only by the env-gated integration suite.
- * goldfish.ts's reviewer-child argv mapping (`thinking`/`model` ->
- * `--thinking`/`--model`) and the thinking-level validation are covered by the
- * host-gated block below with `node:child_process` mocked, so no real `pi` is
- * spawned; the argv segments themselves are pinned host-free by
- * tests/unit/child-events.test.ts against `buildReviewerArgv`. (tallySeverities
- * moved to goldfish-async.ts and is covered by tests/unit/goldfish-async.test.ts.)
+ * Coverage note: goldfish.ts's tool registration and spawn orchestration are
+ * exercised by the env-gated integration suite; its pure prompt/tally helpers
+ * live in goldfish-report.ts, and the report/async shaping is unit-tested in
+ * goldfish-review.test.ts and goldfish-async.test.ts. The reviewer-child argv
+ * mapping (`thinking`/`model` -> `--thinking`/`--model`) and thinking-level
+ * validation are covered by the host-gated block below with
+ * `node:child_process` mocked, and the argv segments are pinned host-free in
+ * tests/unit/child-events.test.ts.
  */
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 import { buildReviewerArgv } from "../../extensions/lib/child-events.ts";
 import { resolveToolArgs } from "../../extensions/lib/goldfish-args.ts";
-import { hostResolved } from "../helpers/host";
+import { hostResolved } from "../helpers/host.ts";
+
+import * as bootstrap from "../../extensions/lib/bootstrap-core.ts";
 
 // Every goldfish.ts child goes through this mock: it records the argv and
 // closes with code 0 right away, so no real `pi` runs in the unit suite.
@@ -61,6 +59,7 @@ vi.mock("node:child_process", () => ({
 }));
 
 import {
+  askOptionsProblem,
   formatAskOption,
   normalizeAskOptions,
   stripRecommendedMarker,
@@ -113,9 +112,10 @@ describe("normalizeAskOptions", () => {
   });
 
   it("accepts mixed arrays of both shapes", () => {
-    expect(
-      normalizeAskOptions(["Plain", { title: "Structured", description: "why" }]),
-    ).toEqual([{ title: "Plain" }, { title: "Structured", description: "why" }]);
+    expect(normalizeAskOptions(["Plain", { title: "Structured", description: "why" }])).toEqual([
+      { title: "Plain" },
+      { title: "Structured", description: "why" },
+    ]);
   });
 
   it("drops null/undefined entries defensively", () => {
@@ -134,10 +134,7 @@ describe("normalizeAskOptions", () => {
   });
 
   it("produces at least the two options the dialog needs from the smallest legal call", () => {
-    const options = normalizeAskOptions([
-      { title: "A", description: "first" },
-      "B",
-    ]);
+    const options = normalizeAskOptions([{ title: "A", description: "first" }, "B"]);
     expect(options.length).toBe(2);
   });
 });
@@ -171,6 +168,20 @@ describe("formatAskOption", () => {
 
   it("joins title and description with an em dash", () => {
     expect(formatAskOption({ title: "Option A", description: "why" })).toBe("Option A — why");
+  });
+});
+
+describe("askOptionsProblem", () => {
+  it("returns null when two or more usable options remain", () => {
+    expect(askOptionsProblem([{ title: "A" }, { title: "B" }])).toBeNull();
+  });
+
+  it("flags an empty or single-option gate after normalization", () => {
+    expect(askOptionsProblem([])).toMatch(/at least 2 non-empty options/);
+    expect(askOptionsProblem([{ title: "A" }])).toMatch(/at least 2 non-empty options/);
+    expect(askOptionsProblem(normalizeAskOptions(["(Recommended)", { title: "Only" }]))).toMatch(
+      /at least 2 non-empty options/,
+    );
   });
 });
 
@@ -235,6 +246,41 @@ describe("resolvePersona", () => {
     expect(() => resolvePersona("not_a_persona")).toThrow(/Unknown persona/);
     expect(() => resolvePersona("not_a_persona")).toThrow(/zoom_out/);
   });
+
+  it("rejects relative traversal and absolute paths outside workspace/package roots", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-persona-ws-"));
+    try {
+      expect(() => resolvePersona("../../etc/passwd", ws)).toThrow(/escapes the workspace/);
+      expect(() => resolvePersona("/etc/passwd", ws)).toThrow(/escapes the workspace/);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a directory or a symlink escaping the workspace", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-persona-ws-"));
+    const outside = mkdtempSync(path.join(os.tmpdir(), "egm-persona-out-"));
+    try {
+      mkdirSync(path.join(ws, "dir"));
+      expect(() => resolvePersona("dir/", ws)).toThrow(/not a regular file/);
+      writeFileSync(path.join(outside, "steal.md"), "# x\n");
+      symlinkSync(path.join(outside, "steal.md"), path.join(ws, "link.md"));
+      expect(() => resolvePersona("./link.md", ws)).toThrow(/escapes the workspace/);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("allows a '..'-prefixed filename that is still inside the workspace", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-persona-ws-"));
+    try {
+      writeFileSync(path.join(ws, "..notes.md"), "# notes\n");
+      expect(resolvePersona("./..notes.md", ws).absolutePath).toBe(path.join(ws, "..notes.md"));
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("resolveStandard", () => {
@@ -278,6 +324,16 @@ describe("resolveStandard", () => {
   it("rejects unknown shortnames instructively", () => {
     expect(() => resolveStandard("no-such-standard")).toThrow(/Unknown standard/);
     expect(() => resolveStandard("no-such-standard")).toThrow(/heilmeier-standard/);
+  });
+
+  it("rejects a path escaping the workspace", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-standard-ws-"));
+    try {
+      expect(() => resolveStandard("../../etc/passwd", ws)).toThrow(/escapes the workspace/);
+      expect(() => resolveStandard("/etc/passwd", ws)).toThrow(/escapes the workspace/);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
   });
 });
 
@@ -351,6 +407,38 @@ describe("resolveArtifactDir", () => {
       expect(resolveArtifactDir(ws)).toBe(ws);
     } finally {
       rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a marker value that escapes the workspace", () => {
+    const outer = mkdtempSync(path.join(os.tmpdir(), "egm-art-outer-"));
+    const ws = path.join(outer, "ws");
+    mkdirSync(ws);
+    delete process.env.EGM_ARTIFACT_DIR;
+    try {
+      writeFileSync(path.join(ws, "AGENTS.md"), "EGM artifact directory: ../escaped\n");
+      expect(() => resolveArtifactDir(ws)).toThrow(/must stay inside the workspace/);
+      expect(existsSync(path.join(outer, "escaped"))).toBe(false);
+      writeFileSync(path.join(ws, "AGENTS.md"), "EGM artifact directory: /etc\n");
+      expect(() => resolveArtifactDir(ws)).toThrow(/must stay inside the workspace/);
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a workspace symlink that points outside the workspace", () => {
+    const outer = mkdtempSync(path.join(os.tmpdir(), "egm-art-outer-"));
+    const ws = path.join(outer, "ws");
+    const outside = path.join(outer, "outside");
+    mkdirSync(ws);
+    mkdirSync(outside);
+    delete process.env.EGM_ARTIFACT_DIR;
+    try {
+      symlinkSync(outside, path.join(ws, "reports"));
+      writeFileSync(path.join(ws, "AGENTS.md"), "EGM artifact directory: reports\n");
+      expect(() => resolveArtifactDir(ws)).toThrow(/must stay inside the workspace/);
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
     }
   });
 });
@@ -446,7 +534,11 @@ describe("resolveArtifactPath (structured layout)", () => {
   it("bootstrap kind lands under egm/bootstrap regardless of slug", () => {
     const ws = makeWorkspace();
     try {
-      const p = resolveArtifactPath(ws, { name: "bootstrap_report.md", kind: "bootstrap", slug: "ignored" });
+      const p = resolveArtifactPath(ws, {
+        name: "bootstrap_report.md",
+        kind: "bootstrap",
+        slug: "ignored",
+      });
       expect(p).toBe(path.resolve(ws, "egm", "bootstrap", "bootstrap_report.md"));
       expect(existsSync(path.resolve(ws, "egm", "bootstrap"))).toBe(true);
     } finally {
@@ -471,6 +563,20 @@ describe("resolveArtifactPath (structured layout)", () => {
     try {
       expect(resolveArtifactPath(ws, { name: "concepts_brief.md" })).toBe(
         path.resolve(ws, "egm", "design", "concepts_brief.md"),
+      );
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects '.' and '..' artifact names instead of escaping the artifact directory", () => {
+    const ws = makeWorkspace();
+    try {
+      expect(() => resolveArtifactPath(ws, { name: "..", slug: "s" })).toThrow(
+        /Invalid artifact file name/,
+      );
+      expect(() => resolveArtifactPath(ws, { name: ".", slug: "s" })).toThrow(
+        /Invalid artifact file name/,
       );
     } finally {
       rmSync(ws, { recursive: true, force: true });
@@ -615,16 +721,10 @@ describe("buildCommandPayload", () => {
 });
 
 // ---------------------------------------------------------------------------
-// bootstrap.ts — host-gated pure functions
+// bootstrap-core.ts — pure functions (host-free)
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () => {
-  let bootstrap: typeof import("../../extensions/lib/bootstrap.ts");
-
-  beforeAll(async () => {
-    bootstrap = await import("../../extensions/lib/bootstrap.ts");
-  });
-
+describe("bootstrap-core pure functions", () => {
   describe("extractJson", () => {
     it("parses a plain JSON object", () => {
       expect(bootstrap.extractJson('{"a": 1}')).toEqual({ a: 1 });
@@ -696,6 +796,20 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
         expect(result.ok).toBe(false);
         expect(result.errors[0]).toMatch(/subtree_index must be an array/);
       }
+    });
+
+    it("rejects absolute paths and '..' segments in subtree_index.path", () => {
+      for (const badPath of ["/etc/passwd", "../escape", "a/../../b", "C:\\Windows"]) {
+        const result = bootstrap.validateSubtreeIndex({
+          subtree_index: [{ path: badPath, summary: "x" }],
+        });
+        expect(result.ok, badPath).toBe(false);
+        expect(result.errors[0], badPath).toMatch(/must be relative to the target root/);
+      }
+      expect(bootstrap.isSafeRelativePath("src/core")).toBe(true);
+      expect(bootstrap.isSafeRelativePath("./src")).toBe(true);
+      expect(bootstrap.isSafeRelativePath("..")).toBe(false);
+      expect(bootstrap.isSafeRelativePath("/abs")).toBe(false);
     });
 
     it("rejects entries with wrong field types (nothing coerced)", () => {
@@ -795,7 +909,7 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
 
   describe("verifyContractFiles on a temp-scaffolded tree", () => {
     let root = "";
-    let discovered: import("../../extensions/lib/bootstrap.ts").DiscoveredTree;
+    let discovered: import("../../extensions/lib/bootstrap-core.ts").DiscoveredTree;
 
     const peanutReadme = (linkTarget: string, verification = "Run `npm test`.") =>
       [
@@ -891,6 +1005,18 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
       expect(violations.join("\n")).toMatch(/broken relative link "\.\/does-not-exist\.md"/);
     });
 
+    it("reports a relative link that escapes the target tree", () => {
+      const file = path.join(root, "src", "core", "README.md");
+      const original = readFileSync(file, "utf8");
+      try {
+        writeFileSync(file, peanutReadme("../../../outside.md"));
+        const violations = bootstrap.verifyContractFiles([file], root, discovered, "npm test");
+        expect(violations.join("\n")).toMatch(/escapes the target tree/);
+      } finally {
+        writeFileSync(file, original);
+      }
+    });
+
     it("reports a peanut contract with a missing required section", () => {
       const file = path.join(root, "src", "core", "README.md");
       const original = readFileSync(file, "utf8");
@@ -944,6 +1070,20 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
   });
 });
 
+describe.skipIf(!hostResolved)("state.ts payload validation (host-gated)", () => {
+  it("accepts a compact plain object and rejects non-objects and oversized values", async () => {
+    const state = await import("../../extensions/lib/state.ts");
+    expect(state.validateStateValue({ stage: "review", round: 2 }).ok).toBe(true);
+    expect(state.validateStateValue([]).ok).toBe(false);
+    expect(state.validateStateValue("scalar").ok).toBe(false);
+    expect(state.validateStateValue(null).ok).toBe(false);
+    const huge = { body: "x".repeat(state.MAX_STATE_BYTES + 1) };
+    const result = state.validateStateValue(huge);
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/bytes; the limit is/);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // goldfish.ts — reviewer child argv (host-gated, spawn mocked)
 // ---------------------------------------------------------------------------
@@ -955,8 +1095,8 @@ describe.skipIf(!hostResolved)("goldfish.ts reviewer child argv (host-gated)", (
     EGM_ARTIFACT_LAYOUT: process.env.EGM_ARTIFACT_LAYOUT,
   };
   let execute: (
-    params: Record<string, unknown>,
     toolCallId: string,
+    params: Record<string, unknown>,
     signal: AbortSignal | undefined,
     onUpdate: unknown,
     ctx: { cwd: string },

@@ -19,7 +19,7 @@
  * Relative values always resolve against the workspace root. The directory is
  * created (recursively) if missing.
  */
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 const ARTIFACT_MARKER = /^EGM artifact directory:\s*(.+)$/im;
@@ -52,21 +52,87 @@ function firstMarkerValue(workspaceRoot: string, marker: RegExp): string | undef
   return undefined;
 }
 
-function readConfiguredArtifactDir(workspaceRoot: string): string | undefined {
+/** True when `target` is lexically inside `root` (or equal to it). */
+function isWithin(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/**
+ * Resolve symlinks in the deepest existing ancestor of `target`, keeping the
+ * not-yet-created tail. Lets containment checks run before mkdir/write.
+ */
+function realpathDeepestAncestor(target: string): string {
+  let current = path.resolve(target);
+  const tail: string[] = [];
+  while (!existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    tail.unshift(path.basename(current));
+    current = parent;
+  }
+  let real = current;
+  if (existsSync(current)) {
+    try {
+      real = realpathSync(current);
+    } catch {
+      // Keep the lexical path when realpath fails.
+    }
+  }
+  return path.join(real, ...tail);
+}
+
+function isRealPathWithin(root: string, target: string): boolean {
+  let realRoot = path.resolve(root);
+  try {
+    realRoot = realpathSync(realRoot);
+  } catch {
+    // Workspace root missing: fall back to the lexical root.
+  }
+  return isWithin(realRoot, realpathDeepestAncestor(target));
+}
+
+interface ConfiguredArtifactDir {
+  raw: string;
+  /** True for EGM_ARTIFACT_DIR (operator-controlled); false for AGENTS.md/CLAUDE.md markers (project text). */
+  trusted: boolean;
+}
+
+function readConfiguredArtifactDir(workspaceRoot: string): ConfiguredArtifactDir | undefined {
   const envValue = process.env.EGM_ARTIFACT_DIR?.trim();
   if (envValue) {
-    return envValue;
+    return { raw: envValue, trusted: true };
   }
-  return firstMarkerValue(workspaceRoot, ARTIFACT_MARKER);
+  const marker = firstMarkerValue(workspaceRoot, ARTIFACT_MARKER);
+  return marker ? { raw: marker, trusted: false } : undefined;
 }
 
 /** Resolve (and create, if missing) the artifact directory for a workspace. */
 export function resolveArtifactDir(workspaceRoot: string): string {
   const configured = readConfiguredArtifactDir(workspaceRoot);
-  const raw = configured ?? ".";
-  const dir = path.isAbsolute(raw) ? raw : path.resolve(workspaceRoot, raw);
+  const raw = configured?.raw ?? ".";
+  const dir = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(workspaceRoot, raw);
+  if (configured && !configured.trusted && !isRealPathWithin(workspaceRoot, dir)) {
+    throw new Error(
+      `Invalid EGM artifact directory "${raw}": the AGENTS.md/CLAUDE.md marker must stay inside the workspace (${workspaceRoot}).`,
+    );
+  }
   mkdirSync(dir, { recursive: true });
+  if (configured && !configured.trusted && !isRealPathWithin(workspaceRoot, dir)) {
+    throw new Error(
+      `Invalid EGM artifact directory "${raw}": the resolved path escapes the workspace (${workspaceRoot}).`,
+    );
+  }
   return dir;
+}
+
+/** Validate an artifact file name: a single safe basename, never `.` or `..`. */
+function safeArtifactName(raw: string): string {
+  const name = path.basename(raw);
+  if (!name || name === "." || name === ".." || name.includes("\0")) {
+    throw new Error(`Invalid artifact file name: ${JSON.stringify(raw)}`);
+  }
+  return name;
 }
 
 /** How EGM arranges artifacts inside the artifact directory. */
@@ -128,7 +194,8 @@ export interface ArtifactPathOptions {
  */
 export function nextAvailableReportPath(dir: string, fileName: string): string {
   const ext = ".md";
-  const base = fileName.toLowerCase().endsWith(ext) ? fileName.slice(0, -ext.length) : fileName;
+  const safeName = safeArtifactName(fileName);
+  const base = safeName.toLowerCase().endsWith(ext) ? safeName.slice(0, -ext.length) : safeName;
   let candidate = path.join(dir, `${base}${ext}`);
   let counter = 2;
   while (existsSync(candidate)) {
@@ -144,12 +211,9 @@ export function nextAvailableReportPath(dir: string, fileName: string): string {
  * `<artifact-dir>/egm/bootstrap/<name>`). Flat layout: legacy
  * `<artifact-dir>/<name>`.
  */
-export function resolveArtifactPath(
-  workspaceRoot: string,
-  options: ArtifactPathOptions,
-): string {
+export function resolveArtifactPath(workspaceRoot: string, options: ArtifactPathOptions): string {
   const artifactDir = resolveArtifactDir(workspaceRoot);
-  const name = path.basename(options.name);
+  const name = safeArtifactName(options.name);
   if (resolveArtifactLayout(workspaceRoot) === "flat") {
     return path.join(artifactDir, name);
   }

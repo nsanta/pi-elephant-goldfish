@@ -63,7 +63,8 @@ export function singleLine(text: string | undefined): string {
 const HTTP_429 = /(?<![\w.:])(?<!\bline\s+)429(?!\w)/;
 const RATE_LIMIT_WORDING = /\brate[\s_-]*limit|too many requests|throttl/i;
 // `1302` in a code position: a `code` key/word right before it, or in brackets, or opening a line.
-const CODE_1302 = /(?<!\w)["']?code["']?\s*[:=]?\s*["']?1302(?!\w)|(?<!\w)(?:[\[(]|^)\s*1302(?!\w)/im;
+const CODE_1302 =
+  /(?<!\w)["']?code["']?\s*[:=]?\s*["']?1302(?!\w)|(?<!\w)(?:[[(]|^)\s*1302(?!\w)/im;
 
 /**
  * Whether a child's result looks like a provider rate limit: only for `error`,
@@ -115,7 +116,7 @@ export async function runReviewerBatch<Plan>(
   options: RunReviewerBatchOptions<Plan>,
 ): Promise<ReviewerOutcome[]> {
   const { plans, run, concurrency, backoffMs, wait, signal } = options;
-  const firsts: GoldfishChildResult[] = new Array(plans.length);
+  const firsts: GoldfishChildResult[] = [];
   let nextIndex = 0;
   const workers = Array.from({ length: Math.min(concurrency, plans.length) }, async () => {
     while (nextIndex < plans.length) {
@@ -135,7 +136,8 @@ export async function runReviewerBatch<Plan>(
     await waitForBackoff(backoffMs, wait, signal);
     const retry = await run(plans[index]);
     const first = firsts[index];
-    outcomes[index] = retry.status === "ok" ? toOutcome(retry, true) : failedRetryOutcome(retry, first);
+    outcomes[index] =
+      retry.status === "ok" ? toOutcome(retry, true) : failedRetryOutcome(retry, first);
   }
   if (retryIndexes.length > 0) {
     signal?.throwIfAborted();
@@ -148,7 +150,10 @@ function toOutcome(result: GoldfishChildResult, retried: boolean): ReviewerOutco
   return { status, stdout, stderrTail, exitCode, errorMessage, retried, usage, seconds, calls };
 }
 
-function failedRetryOutcome(retry: GoldfishChildResult, first: GoldfishChildResult): ReviewerOutcome {
+function failedRetryOutcome(
+  retry: GoldfishChildResult,
+  first: GoldfishChildResult,
+): ReviewerOutcome {
   const firstTail = singleLine(first.stderrTail);
   const firstAttempt = `${first.errorMessage ?? "timed out"}${firstTail ? ` — ${firstTail}` : ""}`;
   return {
@@ -319,7 +324,9 @@ export function buildToolResultText(options: {
   ];
   const retried = options.outcomes.filter((o) => o.retried);
   if (retried.length > 0) {
-    lines.push(`Retried once after a rate limit: ${retried.map((o) => o.reviewer.canonicalName).join(", ")}.`);
+    lines.push(
+      `Retried once after a rate limit: ${retried.map((o) => o.reviewer.canonicalName).join(", ")}.`,
+    );
   }
   for (const outcome of failed) {
     lines.push(

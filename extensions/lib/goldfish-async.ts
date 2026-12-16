@@ -13,12 +13,10 @@ import path from "node:path";
 import type { ChildUsage } from "./child-events.ts";
 import type { ToolCallCount } from "./goldfish-args.ts";
 import { nextAvailableReportPath } from "./artifact-dir.ts";
-import {
-  RETRIED_NOTE,
-  singleLine,
-  usageLines,
-  type ReviewerStatus,
-} from "./goldfish-review.ts";
+import { RETRIED_NOTE, singleLine, usageLines, type ReviewerStatus } from "./goldfish-review.ts";
+import { tallySeverities } from "./goldfish-report.ts";
+
+export { tallySeverities };
 
 /** `customType` of the one wake message a pass sends when its reviewers finish. */
 export const GOLDFISH_WAKE_CUSTOM_TYPE = "egm_goldfish_result";
@@ -148,19 +146,6 @@ export async function reserveReportPath(targetPath: string, handle: string): Pro
   return reserved;
 }
 
-/** Deterministic severity tally: count `Severity: <level>` markers in one report. */
-export function tallySeverities(text: string): Tally {
-  const tally = { blocker: 0, major: 0, nit: 0 };
-  const pattern = /^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?[ \t]*severity:[ \t]*(blocker|major|nit)\b/gim;
-  for (const match of text.matchAll(pattern)) {
-    const level = match[1]?.toLowerCase();
-    if (level === "blocker" || level === "major" || level === "nit") {
-      tally[level] += 1;
-    }
-  }
-  return tally;
-}
-
 /** Per-reviewer tallies in the caller's order, with each child's usage when recorded. */
 export function tallyOutcomes(outcomes: ReviewerOutcome[]): ReviewerResult[] {
   return outcomes.map((outcome) => ({
@@ -168,7 +153,9 @@ export function tallyOutcomes(outcomes: ReviewerOutcome[]): ReviewerResult[] {
     status: outcome.status,
     ...(outcome.retried ? { retried: true as const } : {}),
     ...tallySeverities(outcome.stdout),
-    ...(outcome.calls ? { toolCalls: outcome.calls.toolCalls, capReached: outcome.calls.capReached } : {}),
+    ...(outcome.calls
+      ? { toolCalls: outcome.calls.toolCalls, capReached: outcome.calls.capReached }
+      : {}),
     ...(outcome.usage
       ? {
           model: outcome.usage.model,

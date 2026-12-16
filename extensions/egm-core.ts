@@ -22,6 +22,7 @@ import { SelectList, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import {
   type AskOption,
+  askOptionsProblem,
   formatAskOption,
   normalizeAskOptions,
 } from "./lib/ask-options.ts";
@@ -30,7 +31,7 @@ import { registerEgmCommands } from "./lib/commands.ts";
 import { registerGoldfishTool } from "./lib/goldfish.ts";
 import { registerStateTool } from "./lib/state.ts";
 
-export const EGM_VERSION = "0.1.0";
+export const EGM_VERSION = "0.2.0";
 
 /**
  * Single-select dialog for `egm_ask`: wraps the pi-tui SelectList with the
@@ -92,6 +93,7 @@ class AskSelectDialog {
 type AskDetails =
   | { selected: number; option: string }
   | { selected: null }
+  | { mode: "invalid-options" }
   | { mode: "plain-chat-fallback" };
 
 const AskOptionObject = Type.Object({
@@ -138,6 +140,18 @@ export default function egmCore(pi: ExtensionAPI) {
       details: AskDetails;
     }> {
       const options = normalizeAskOptions(params.options);
+      const problem = askOptionsProblem(options);
+      if (problem) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Error: egm_ask ${problem}. Ask the user in plain chat and end your turn: ${params.question}`,
+            },
+          ],
+          details: { mode: "invalid-options" },
+        };
+      }
       if (ctx.hasUI && ctx.mode === "tui") {
         const selected = await ctx.ui.custom<number | null>(
           (_tui, theme, _keybindings, done) =>
@@ -162,7 +176,9 @@ export default function egmCore(pi: ExtensionAPI) {
         };
       }
 
-      const optionList = options.map((option, index) => `${index + 1}) ${formatAskOption(option)}`).join(" ");
+      const optionList = options
+        .map((option, index) => `${index + 1}) ${formatAskOption(option)}`)
+        .join(" ");
       return {
         content: [
           {

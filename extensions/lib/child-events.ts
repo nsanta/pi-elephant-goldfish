@@ -10,11 +10,7 @@
  * guard and the validated `tools` subset from goldfish-args.ts onto the argv;
  * without them the pinned read-only default applies.
  */
-import {
-  DEFAULT_TOOLS,
-  childToolItems,
-  type NormalizedToolArgs,
-} from "./goldfish-args.ts";
+import { DEFAULT_TOOLS, childToolItems, type NormalizedToolArgs } from "./goldfish-args.ts";
 
 /** Read-only tools a Goldfish reviewer child may use (the default tool list). */
 export const REVIEWER_TOOLS = DEFAULT_TOOLS;

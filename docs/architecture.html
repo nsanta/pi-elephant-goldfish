@@ -8,7 +8,7 @@
   <meta name="okf:type" content="doc">
   <meta name="okf:resource" content="architecture">
   <meta name="okf:status" content="stable">
-  <meta name="okf:stale_after" content="2027-05-24">
+  <meta name="okf:generated.by" content="pi-artifact-forger/glm-5.3-flash">
   <meta name="okf:generated.at" content="2026-11-24T14:55:00Z">
   <meta name="okf:tags" content="architecture">
   <meta name="okf:tags" content="pi-package">
@@ -213,12 +213,18 @@
           <tr><td><code>extensions/egm-core.ts</code></td><td>Only top-level extension entry point; registers everything below.</td></tr>
           <tr><td><code>extensions/lib/commands.ts</code></td><td>The seven <code>/egm-*</code> skill-alias commands.</td></tr>
           <tr><td><code>extensions/lib/ask-options.ts</code></td><td><code>egm_ask</code> option normalization (pure module).</td></tr>
-          <tr><td><code>extensions/lib/goldfish.ts</code></td><td><code>egm_goldfish</code> reviewer spawning + report building.</td></tr>
-          <tr><td><code>extensions/lib/bootstrap.ts</code></td><td><code>egm_bootstrap</code> deterministic pipeline + tool registration.</td></tr>
-          <tr><td><code>extensions/lib/worker-run.ts</code></td><td>Read-write worker child runner + bounded-concurrency pool (shared by bootstrap).</td></tr>
-          <tr><td><code>extensions/lib/state.ts</code></td><td><code>egm_state</code> durable branch-aware pipeline state.</td></tr>
-          <tr><td><code>extensions/lib/paths.ts</code></td><td>Package-root derivation, persona/standard alias resolution.</td></tr>
-          <tr><td><code>extensions/lib/artifact-dir.ts</code></td><td>Artifact-directory and layout resolution (<code>flat</code>/<code>structured</code>), slug normalization, report-collision suffix, env knob parsing.</td></tr>
+          <tr><td><code>extensions/lib/child-process.ts</code></td><td>Shared child runner for reviewers and bootstrap workers: argv-array spawn (never a shell), timeout SIGTERM→SIGKILL escalation, abort handling, bounded stdout/stderr capture with UTF-8 stream decoding (<code>child-stream.ts</code>).</td></tr>
+          <tr><td><code>extensions/lib/goldfish.ts</code></td><td><code>egm_goldfish</code> orchestration: two-phase reviewer batch, retry/async wiring, report reservation, tool registration.</td></tr>
+          <tr><td><code>extensions/lib/child-events.ts</code></td><td>Parses a JSON-mode child's stdout event stream (final text, usage, status) and builds the pinned reviewer argv (tools, guard, <code>--thinking</code>/<code>--model</code>).</td></tr>
+          <tr><td><code>extensions/lib/goldfish-args.ts</code> / <code>goldfish-guard.ts</code></td><td>Validates <code>tools</code>/<code>maxToolCalls</code> and the child's <code>--tools</code>/guard argv; the guard extension caps reviewer tool calls and emits stderr markers.</td></tr>
+          <tr><td><code>extensions/lib/goldfish-review.ts</code> / <code>goldfish-async.ts</code> / <code>goldfish-report.ts</code></td><td>Rate-limit detection + two-phase batch, report/tool-result shaping, async pass registry/wake, and the pure prompt/severity-tally helpers.</td></tr>
+          <tr><td><code>extensions/lib/bootstrap.ts</code></td><td><code>egm_bootstrap</code> orchestration, safety gate, worker/root prompts, and tool registration.</td></tr>
+          <tr><td><code>extensions/lib/bootstrap-core.ts</code></td><td>Host-free deterministic pipeline: BFS discovery, pruning, partitioning, worker-return validation, roll-up helpers, final verification pass.</td></tr>
+          <tr><td><code>extensions/lib/bootstrap-guard.ts</code></td><td>Child extension loaded into bootstrap workers: blocks <code>write</code>/<code>edit</code> outside the target root (symlink-aware, fails closed without a root flag).</td></tr>
+          <tr><td><code>extensions/lib/worker-run.ts</code></td><td>Read-write worker child runner (shared <code>child-process</code> runner + <code>bootstrap-guard</code>) and bounded-concurrency pool.</td></tr>
+          <tr><td><code>extensions/lib/state.ts</code></td><td><code>egm_state</code> durable branch-aware pipeline state; accepts only plain JSON objects up to 16 KiB.</td></tr>
+          <tr><td><code>extensions/lib/paths.ts</code></td><td>Package-root derivation, persona/standard alias resolution; free-form paths are confined to the workspace or package root and must be regular files.</td></tr>
+          <tr><td><code>extensions/lib/artifact-dir.ts</code></td><td>Artifact-directory and layout resolution (<code>flat</code>/<code>structured</code>), marker confinement to the workspace, safe artifact names, slug normalization, report-collision suffix, env knob parsing.</td></tr>
           <tr><td><code>skills/egm-*/SKILL.md</code></td><td>Vendored EGM skills (one <code>/egm-*</code> command each).</td></tr>
           <tr><td><code>agents/*.md</code></td><td>Vendored reviewer personas (zoom_out, comprehension, design_critic, implementation_readiness, structural, style, codebase_details; plus synthesizer and bootstrap_orchestrator roles that never spawn as reviewers).</td></tr>
           <tr><td><code>resources/document_standards/*.md</code></td><td>Vendored document standards enforced by reviewers in review-loop workflows.</td></tr>
@@ -257,7 +263,8 @@
 ┌─ Validation phase ──────────────────────────────────────────────┐
 │ resolvePersona() / resolveStandard()  (lib/paths.ts)            │
 │   • alias table: "zoom_out" → &lt;pkg&gt;/agents/zoom_out.md          │
-│   • accepts file paths too (name contains "/")                  │
+│   • accepts file paths too, confined to the workspace or package│
+│     root and required to be regular files                       │
 │   • REJECTS "synthesizer"/"bootstrap_orchestrator" with an      │
 │     instructive error (those roles are built in, not reviewers) │
 │ findPiBinary() — `pi` must exist on PATH, else hard fail:       │
@@ -283,7 +290,7 @@
 │   │ Rationale ... else exactly "No findings."             │     │
 │   └───────────────────────────────────────────────────────┘     │
 │                                                                 │
-│   spawn("pi", ["--mode","json","--no-session",                  │
+│   lib/child-process.ts spawn(pi, ["--mode","json","--no-session",│
 │                "--tools", tools || "read,grep,find,ls",         │
 │                "-e", goldfish-guard.ts,                         │
 │                "--egm-goldfish-max-tool-calls", maxToolCalls,   │
@@ -293,6 +300,7 @@
 │        cwd = workspace, stdout/stderr piped                     │
 │        JSON event stream on stdout: lib/child-events.ts reads   │
 │        the final text, usage per model, and the status          │
+│        bounded output capture (stdout head / stderr tail)       │
 │        timeout EGM_GOLDFISH_TIMEOUT_MS (default 900000 ms)      │
 │        on timeout/abort: SIGTERM → SIGKILL after 5s             │
 │        tool-call guard (maxToolCalls, default 40): at the cap   │
@@ -331,6 +339,11 @@ findings are never returned in the tool result.</code></pre>
       once, alone, after <code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code>, and the report marks it
       <code>retried once after a rate limit</code>.</p>
 
+      <p>Child options: <code>thinking</code> (one of <code>off,minimal,low,medium,high,xhigh,max</code>,
+      validated in code before any spawn) and <code>model</code> (a pi model pattern) become
+      <code>--thinking &lt;level&gt;</code> / <code>--model &lt;value&gt;</code> on every reviewer child; omitted they
+      inherit the calling session's settings.</p>
+
       <p>Narrowing and bounding: the caller can pass <code>tools</code> to narrow each child to a
       subset of <code>read,grep,find,ls</code> (anything wider is rejected before a child is spawned) and
       <code>maxToolCalls</code> (default <code>40</code>) to bound its tool calls. The guard is a small
@@ -363,15 +376,18 @@ lib/ask-options.ts normalizeAskOptions()
         │
         └── headless (--print/RPC)? ──► instructive result text:
               "No interactive UI in this mode. Ask the user in plain
-               chat and end your turn: &lt;question&gt; Options: 1) … 2) …"</code></pre>
+               chat and end your turn: &lt;question&gt; Options: 1) … 2) …"
+
+after normalization fewer than 2 usable options remain → error text
+instructing the model to ask in plain chat (no empty SelectList)</code></pre>
 
       <h2>6. <code>egm_bootstrap</code> (recursive README generation)</h2>
 
-      <p>Unlike reviews, this pipeline <strong>is</strong> deterministic extension code
-      (<code>lib/bootstrap.ts</code>): everything the upstream SKILL.md expresses procedurally
-      (BFS discovery, pruning, partitioning, retries, verification) lives in
-      exported pure functions, while the model-driven scout work happens inside the
-      spawned workers.</p>
+      <p>Unlike reviews, this pipeline <strong>is</strong> deterministic extension code:
+      <code>lib/bootstrap.ts</code> orchestrates the safety gate and worker/root children, while
+      <code>lib/bootstrap-core.ts</code> holds the host-free pure functions (BFS discovery,
+      pruning, partitioning, worker-return validation, roll-up helpers, verification).
+      The model-driven scout work happens inside the spawned workers.</p>
 
       <pre><code>egm_bootstrap { path: "src/", targetFilename: "README.md" }
         │
@@ -387,17 +403,22 @@ lib/ask-options.ts normalizeAskOptions()
                            (or stop if declined)
 4. partitionTree()     adaptive partitioning → worker scopes
 5. runPool() parallel  one pi --print worker per partition with
-   workers             WRITE tools: --tools read,grep,find,ls,write,edit
-                       worker writes README.md files and returns a
-                       JSON subtree index on stdout
+   workers             WRITE tools: --tools read,grep,find,ls,write,edit,
+                       -e bootstrap-guard.ts --egm-bootstrap-root <root>
+                       (write/edit blocked outside the target tree,
+                       symlink-aware, fails closed); worker writes
+                       README.md files and returns a JSON subtree index
 6. validate JSON       extractJson() + validateSubtreeIndex();
+                       paths must be relative (no absolute or '..');
                        exactly ONE retry on malformed output
                        (upstream fault tolerance); failed partitions
                        get placeholder entries
 7. roll-up             deterministic intermediate blueprints
                        bottom-up, then the root compiler worker
                        merges everything
-8. verifyContractFiles()  mandatory final verification pass
+8. verifyContractFiles()  mandatory final verification pass;
+                       contract files and relative links escaping the
+                       target tree, or malformed links, are violations
         │
         ▼
 Report → bootstrap_report.md; result: report path, written-file
@@ -405,7 +426,10 @@ count, verification violations</code></pre>
 
       <p>Tool-symmetry with reviews: <strong>Goldfish reviewers are read-only</strong>
       (<code>read,grep,find,ls</code>) while <strong>bootstrap workers can write</strong>
-      (<code>…,write,edit</code>) — mirrored by <code>goldfish.ts</code> vs <code>worker-run.ts</code>.</p>
+      (<code>…,write,edit</code>), confined to the target tree by <code>bootstrap-guard.ts</code>.
+      Both run through the shared <code>child-process.ts</code> runner (argv array, bounded output,
+      timeout/abort escalation). The bootstrap report is written under the file-mutation queue with
+      a unique name so repeated runs never overwrite each other.</p>
 
       <h2>7. Durable pipeline state (<code>egm_state</code>)</h2>
 
@@ -419,7 +443,9 @@ get: walk ctx.sessionManager.getBranch() backwards,
         histories and are never read</code></pre>
 
       <p>State is compact JSON (preset, stage, line ranges, report paths, iteration
-      counts) saved at stage boundaries by the model, per the skill prose.</p>
+      counts) saved at stage boundaries by the model, per the skill prose. The tool accepts only a
+      plain JSON object within 16 KiB (arrays, scalars, oversized payloads are rejected), keeping
+      credentials and document bodies out of the session entries.</p>
 
       <h2>8. <code>/egm-*</code> commands (skill injection)</h2>
 
@@ -467,6 +493,12 @@ structured: &lt;artifact-dir&gt;/egm/&lt;feature-slug&gt;/{concepts_brief,design
 flat:       &lt;artifact-dir&gt;/{concepts_brief,design_draft,*_report,bootstrap_report}.md
             (auto-numbered -2, -3… inside the report's own directory)</code></pre>
 
+      <p>Confinement: the <code>EGM_ARTIFACT_DIR</code> environment variable is operator-controlled
+      and may point anywhere; an <code>EGM artifact directory:</code> marker line is untrusted project
+      text and must resolve inside the workspace (checked with realpath, so a symlink escaping the
+      workspace is rejected). Report file names are reduced to a safe basename and <code>.</code> /
+      <code>..</code> are rejected; slugs are normalized to lowercase kebab-case (max 64 chars).</p>
+
       <h2>10. Environment knobs</h2>
 
       <table>
@@ -485,6 +517,11 @@ flat:       &lt;artifact-dir&gt;/{concepts_brief,design_draft,*_report,bootstrap
       </table>
 
       <p>Invalid values fall back to the defaults (clamped to ≥ 1).</p>
+
+      <p>Repository quality gates (development, wired into <code>factory/checks.sh</code> and CI):
+      <code>npm run typecheck</code> (strict <code>tsc --noEmit</code>), <code>npm run lint</code>
+      (<code>oxlint --deny-warnings</code>), <code>npm run format:check</code> (<code>oxfmt --check</code>),
+      <code>npm test</code> (unit tests) and <code>npm run check:content</code> (frontmatter/link integrity).</p>
     </article>
   </main>
 

@@ -21,7 +21,8 @@ import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const UPSTREAM_ROOT = "/home/nicolas/projects/elephant-goldfish-model";
+const UPSTREAM_ROOT =
+  process.env.EGM_UPSTREAM ?? path.resolve(REPO_ROOT, "..", "elephant-goldfish-model");
 const upstreamCloneExists = existsSync(path.join(UPSTREAM_ROOT, "agents"));
 
 const SKILLS_DIR = path.join(REPO_ROOT, "skills");

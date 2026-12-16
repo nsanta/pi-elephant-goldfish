@@ -47,7 +47,9 @@ function flattenToSingleLine(text: string): string {
  * strings, {title, description} objects, or a mix; null/undefined entries and
  * options left empty after marker stripping are dropped.
  */
-export function normalizeAskOptions(raw: readonly RawAskOption[]): AskOption[] {
+export function normalizeAskOptions(
+  raw: readonly (RawAskOption | null | undefined)[],
+): AskOption[] {
   const options: AskOption[] = [];
   for (const entry of raw) {
     if (entry === null || entry === undefined) continue;
@@ -65,6 +67,19 @@ export function normalizeAskOptions(raw: readonly RawAskOption[]): AskOption[] {
     options.push(description ? { title, description } : { title });
   }
   return options;
+}
+
+/**
+ * Return an error message when fewer than two usable options remain after
+ * normalization, otherwise null. The egm_ask schema requires 2-8 raw options,
+ * but marker stripping and empty titles can shrink the list; a single-select
+ * gate cannot render fewer than two choices.
+ */
+export function askOptionsProblem(options: readonly AskOption[]): string | null {
+  if (options.length < 2) {
+    return "at least 2 non-empty options are required after normalization";
+  }
+  return null;
 }
 
 /** Render an option for plain-text surfaces ("title" or "title — description"). */

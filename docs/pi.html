@@ -8,7 +8,7 @@
   <meta name="okf:type" content="doc">
   <meta name="okf:resource" content="pi">
   <meta name="okf:status" content="stable">
-  <meta name="okf:stale_after" content="2027-05-24">
+  <meta name="okf:generated.by" content="pi-artifact-forger/glm-5.3-flash">
   <meta name="okf:generated.at" content="2026-11-24T14:55:00Z">
   <meta name="okf:tags" content="usage">
   <meta name="okf:tags" content="egm">
@@ -211,7 +211,11 @@
       (a comma-separated subset) and bound them with <code>maxToolCalls</code> (default <code>40</code>): a
       child that reaches the cap is told to write its findings from what it has read, so it
       wraps up instead of being killed as on timeout, and each reviewer's line in the report
-      shows its call count.</p>
+      shows its call count. Optional <code>thinking</code> (one of off, minimal, low, medium, high,
+      xhigh, max) and <code>model</code> arguments are passed to every reviewer child as
+      <code>--thinking</code>/<code>--model</code>; omitted, children inherit the calling session's
+      settings. Child output is captured with fixed caps and decoded as a UTF-8 stream, and the
+      child is killed with SIGTERM→SIGKILL on timeout or abort.</p>
 
       <h2 id="artifact-directory-and-layout">Artifact directory and layout</h2>
 
@@ -230,6 +234,13 @@
       or an <code>EGM artifact layout: flat</code> line in <code>AGENTS.md</code>/<code>CLAUDE.md</code>) restores the
       legacy flat layout, with every artifact written directly in the artifact
       root.</p>
+
+      <p>Path safety: an <code>EGM artifact directory:</code> marker line (untrusted project text) must
+      resolve inside the workspace, checked with realpath so symlinks cannot escape; the
+      <code>EGM_ARTIFACT_DIR</code> environment variable is operator-controlled and may point
+      elsewhere. Report names are reduced to a safe basename (no <code>.</code>/<code>..</code>) and
+      slugs are normalized to lowercase kebab-case (max 64 characters). Persona and standard
+      file paths are confined to the workspace or package root and must be regular files.</p>
 
       <h2 id="commands">Commands</h2>
 
@@ -266,10 +277,10 @@
           <tr><th>Tool</th><th>Role</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>egm_ask</code></td><td>Single-select interactive gate for EGM workflows (one question, 2-8 options; each option is a plain string or a <code>{title, description}</code> object, so ask-user-style option objects validate and render instead of failing schema validation). Falls back to plain chat when no interactive UI is available.</td></tr>
-          <tr><td><code>egm_goldfish</code></td><td>Spawns zero-context Goldfish reviewers as read-only <code>pi --mode json --no-session</code> subprocesses, fans them out in parallel, and writes the consolidated report, with one <code>Usage:</code> line per reviewer, per the artifact layout (pass <code>slug</code> to file it under <code>&lt;artifact-dir&gt;/egm/&lt;slug&gt;/</code>; a number is appended on filename collisions). With <code>async: true</code> the tool returns a handle and the report path at once and wakes the session with the result when the reviewers finish (synchronous in print/json mode). The <code>tools</code> argument narrows each reviewer to a subset of <code>read,grep,find,ls</code> (the default); <code>maxToolCalls</code> (default <code>40</code>) bounds a reviewer's tool calls: at the cap it writes its findings instead of being killed, and its report line shows the call count.</td></tr>
-          <tr><td><code>egm_bootstrap</code></td><td>Recursively bootstraps EGM contract <code>README.md</code> files: discovery, safety gate, pruning, partitioning, parallel read-and-write worker subprocesses, JSON return validation, root roll-up, and a mandatory final verification pass. Its own report is filed under <code>&lt;artifact-dir&gt;/egm/bootstrap/</code> (flat mode: the artifact root). See <a href="#bootstrap">Bootstrap</a>.</td></tr>
-          <tr><td><code>egm_state</code></td><td>Persists or returns the EGM review pipeline state for the current session branch (stored as durable session entries, so a long review survives compaction and branching).</td></tr>
+          <tr><td><code>egm_ask</code></td><td>Single-select interactive gate for EGM workflows (one question, 2-8 options; each option is a plain string or a <code>{title, description}</code> object, so ask-user-style option objects validate and render instead of failing schema validation). Falls back to plain chat when no interactive UI is available; a call whose options leave fewer than two usable entries after normalization is rejected with an instruction to ask in plain chat instead of rendering an empty list.</td></tr>
+          <tr><td><code>egm_goldfish</code></td><td>Spawns zero-context Goldfish reviewers as read-only <code>pi --mode json --no-session</code> subprocesses, fans them out in parallel, and writes the consolidated report, with one <code>Usage:</code> line per reviewer, per the artifact layout (pass <code>slug</code> to file it under <code>&lt;artifact-dir&gt;/egm/&lt;slug&gt;/</code>; a number is appended on filename collisions). With <code>async: true</code> the tool returns a handle and the report path at once and wakes the session with the result when the reviewers finish (synchronous in print/json mode). The <code>tools</code> argument narrows each reviewer to a subset of <code>read,grep,find,ls</code> (the default); <code>maxToolCalls</code> (default <code>40</code>) bounds a reviewer's tool calls: at the cap it writes its findings instead of being killed, and its report line shows the call count. Optional <code>thinking</code> (off, minimal, low, medium, high, xhigh, max) and <code>model</code> arguments are passed to every reviewer child as <code>--thinking</code>/<code>--model</code>; omitted they inherit the session's settings. A reviewer that dies on a provider rate limit is retried once, alone, after <code>EGM_GOLDFISH_RETRY_BACKOFF_MS</code>.</td></tr>
+          <tr><td><code>egm_bootstrap</code></td><td>Recursively bootstraps EGM contract <code>README.md</code> files: discovery, safety gate, pruning, partitioning, parallel read-and-write worker subprocesses, JSON return validation, root roll-up, and a mandatory final verification pass. Workers run with a write guard (<code>bootstrap-guard.ts</code>) that confines <code>write</code>/<code>edit</code> to the target tree (symlink-aware, fails closed without a root flag); worker-returned paths must be relative, and contract files or relative links escaping the target tree are reported as verification violations. Its own report is filed under <code>&lt;artifact-dir&gt;/egm/bootstrap/</code> (flat mode: the artifact root). See <a href="#bootstrap">Bootstrap</a>.</td></tr>
+          <tr><td><code>egm_state</code></td><td>Persists or returns the EGM review pipeline state for the current session branch (stored as durable session entries, so a long review survives compaction and branching). Accepts only a plain JSON object up to 16 KiB; arrays, scalars and oversized payloads are rejected.</td></tr>
         </tbody>
       </table>
 
@@ -305,7 +316,10 @@
       workers restricted to <code>read,grep,find,ls,write,edit</code> tools; each worker must
       end with a JSON <code>subtree_index</code> payload (one retry on invalid output, then
       placeholder entries), and a final root-compiler child rolls everything up into
-      the root blueprint.</p>
+      the root blueprint. Workers load <code>bootstrap-guard.ts</code> with <code>-e</code> and the target root
+      in <code>--egm-bootstrap-root</code>: every <code>write</code>/<code>edit</code> outside that tree is blocked
+      (symlink-aware; a worker without the root flag cannot write at all), while read tools are
+      unchanged.</p>
 
       <p>Safety gate: when more than 15 directories survive pruning and <code>approved</code> is
       not <code>true</code>, the tool returns an approval request instead of running. Present
@@ -314,8 +328,11 @@
 
       <p>The result reports the number of contract files written/corrected, the
       verification violation count, and the report path
-      (<code>&lt;artifact dir&gt;/bootstrap_report.md</code>); read the report file for per-worker
-      status and every violation.</p>
+      (<code>&lt;artifact dir&gt;/egm/bootstrap/bootstrap_report.md</code>; flat mode: the artifact
+      root); read the report file for per-worker status and every violation. Worker-returned
+      <code>subtree_index</code> paths must be relative with no <code>..</code> segments; verification
+      rejects contract files or relative links that escape the target tree and malformed
+      percent-encoded links.</p>
 
       <h2 id="support-status">Support status</h2>
 
@@ -345,10 +362,14 @@
 
       <h2 id="testing">Testing</h2>
 
-      <p>Run <code>npm test</code> (fast, offline; integration tests are env-gated behind
-      <code>EGM_E2E</code>) and <code>npm run check:content</code>. Exact commands, the env-gated
-      tier, and the recorded phase-by-phase harness verification evidence live in
-      <a href="../TESTING.md">TESTING.md</a>.</p>
+      <p>Run <code>npm run typecheck</code> (strict <code>tsc --noEmit</code>), <code>npm run lint</code>
+      (<code>oxlint --deny-warnings</code>), <code>npm run format:check</code> (<code>oxfmt --check</code>),
+      <code>npm test</code> (fast, offline unit tests), and <code>npm run check:content</code>. The
+      integration tier is env-gated behind <code>EGM_E2E=1 npx vitest run tests/integration</code>;
+      on a machine with a user-scope install of this package, run it with an isolated
+      <code>PI_CODING_AGENT_DIR</code> so <code>pi -e .</code> does not load a second copy. Exact
+      commands, the env-gated tier, and the recorded phase-by-phase harness verification
+      evidence live in <a href="../TESTING.md">TESTING.md</a>.</p>
 
       <h2 id="known-limits">Known limits</h2>
 
