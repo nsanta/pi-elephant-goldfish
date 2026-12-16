@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file. The format is b
 
 - Strict TypeScript check (`npm run typecheck` / `tsconfig.json`), a GitHub Actions `check` workflow, and `engines.node >=22.18.0`.
 - Bootstrap worker write guard (`extensions/lib/bootstrap-guard.ts`): `write`/`edit` calls are confined to the target tree (symlink-aware, fails closed without a root flag).
-- Shared child-process runner (`extensions/lib/child-process.ts`) with bounded output capture (`child-stream.ts`), plus shared factory text, model and cost helpers (`factory/bin/lib/text.ts`, `models.ts`, `cost.ts`) used by `job` and `gate`.
+- Shared child-process runner (`extensions/lib/child-process.ts`) with bounded output capture (`child-stream.ts`), plus shared factory text, model, cost and EGM helpers (`factory/bin/lib/text.ts`, `models.ts`, `cost.ts`, `egm.ts`) used by `job` and `gate`.
 
 ### Changed
 

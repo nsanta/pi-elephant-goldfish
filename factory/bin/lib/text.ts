@@ -8,6 +8,19 @@ export function splitlines(text: string): string[] {
   return text.split(/\r\n|\n|\r|\v|\f|\x1c|\x1d|\x1e|\x85|\u2028|\u2029/);
 }
 
+/** repr() of a string as Python prints it in a message: single quotes, double quotes when it holds `'` and no `"`. */
+export function repr(value: unknown): string {
+  if (typeof value !== "string") return JSON.stringify(value);
+  const quote = value.includes("'") && !value.includes('"') ? '"' : "'";
+  const body = value
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")
+    .replace(new RegExp(quote, "g"), `\\${quote}`);
+  return quote + body + quote;
+}
+
 /**
  * Python's fnmatch.fnmatch: `*` matches anything including `/`, `?` one
  * character, `[seq]`/`[!seq]` character classes (`]` is a member right after

@@ -4,7 +4,7 @@
  * protected paths, lens excludes, and output parsing.
  */
 import { describe, expect, it } from "vitest";
-import { fnmatch, splitlines } from "../../factory/bin/lib/text.ts";
+import { fnmatch, repr, splitlines } from "../../factory/bin/lib/text.ts";
 
 describe("splitlines (Python semantics)", () => {
   it("splits on LF, CRLF, CR and the other Unicode/ASCII line boundaries", () => {
@@ -12,6 +12,15 @@ describe("splitlines (Python semantics)", () => {
     expect(splitlines("a\u2028b\u2029c")).toEqual(["a", "b", "c"]);
     expect(splitlines("single")).toEqual(["single"]);
     expect(splitlines("")).toEqual([""]);
+  });
+});
+
+describe("repr (Python-ish)", () => {
+  it("quotes strings and escapes control characters", () => {
+    expect(repr("plain")).toBe("'plain'");
+    expect(repr("it's")).toBe('"it\'s"');
+    expect(repr("a\nb\tc\\d")).toBe("'a\\nb\\tc\\\\d'");
+    expect(repr(42)).toBe("42");
   });
 });
 
