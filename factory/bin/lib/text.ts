@@ -5,6 +5,7 @@
 
 /** Python's str.splitlines(): \n, \r, \r\n, \v, \f, \x1c-\x1e, \x85, \u2028, \u2029. */
 export function splitlines(text: string): string[] {
+  // eslint-disable-next-line no-control-regex
   return text.split(/\r\n|\n|\r|\v|\f|\x1c|\x1d|\x1e|\x85|\u2028|\u2029/);
 }
 
@@ -54,7 +55,7 @@ export function fnmatch(path: string, pattern: string): boolean {
         set +=
           m === "-" && k > first && k < body.length - 1 && body[k - 1] !== "-" && body[k + 1] !== "-"
             ? "-"
-            : m.replace(/[\\^[\]\-]/g, "\\$&");
+            : m.replace(/[\\^[\]-]/g, "\\$&");
       }
       re += `[${set}]`;
       i = j;

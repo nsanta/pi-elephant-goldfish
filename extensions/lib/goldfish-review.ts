@@ -63,7 +63,7 @@ export function singleLine(text: string | undefined): string {
 const HTTP_429 = /(?<![\w.:])(?<!\bline\s+)429(?!\w)/;
 const RATE_LIMIT_WORDING = /\brate[\s_-]*limit|too many requests|throttl/i;
 // `1302` in a code position: a `code` key/word right before it, or in brackets, or opening a line.
-const CODE_1302 = /(?<!\w)["']?code["']?\s*[:=]?\s*["']?1302(?!\w)|(?<!\w)(?:[\[(]|^)\s*1302(?!\w)/im;
+const CODE_1302 = /(?<!\w)["']?code["']?\s*[:=]?\s*["']?1302(?!\w)|(?<!\w)(?:[[(]|^)\s*1302(?!\w)/im;
 
 /**
  * Whether a child's result looks like a provider rate limit: only for `error`,
@@ -115,7 +115,7 @@ export async function runReviewerBatch<Plan>(
   options: RunReviewerBatchOptions<Plan>,
 ): Promise<ReviewerOutcome[]> {
   const { plans, run, concurrency, backoffMs, wait, signal } = options;
-  const firsts: GoldfishChildResult[] = new Array(plans.length);
+  const firsts: GoldfishChildResult[] = [];
   let nextIndex = 0;
   const workers = Array.from({ length: Math.min(concurrency, plans.length) }, async () => {
     while (nextIndex < plans.length) {

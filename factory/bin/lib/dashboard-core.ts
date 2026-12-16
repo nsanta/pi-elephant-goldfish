@@ -2,7 +2,7 @@
 // Node builtins only; tests/unit/dashboard-core.test.ts pins their behavior.
 
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 /** True when `target` is inside `root` (or equal to it). */
 function within(root: string, target: string): boolean {

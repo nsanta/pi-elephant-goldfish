@@ -13,7 +13,7 @@
 
 - Fresh checkout: `npm ci` (installs `vitest` and `typescript`). Pi loads the TypeScript sources directly, so there is no build step, and there is no env file to copy.
 - Manual runs: `pi -e .` loads the package from the repo root. The `pi` binary on `PATH` (or `PI_PKG_DIR`) is also how the test suite finds the host packages it aliases; without one, those suites skip.
-- Validation, the same commands as `factory/checks.sh`: `npm run typecheck` (`tsc --noEmit` over `extensions/`, `factory/bin/` and `tests/`), `npm test` (unit tests; `tests/integration` is skipped unless `EGM_E2E` is set because it spawns the real pi CLI and spends model quota) and `npm run check:content` (frontmatter and relative-link integrity). There is no lint step.
+- Validation, the same commands as `factory/checks.sh`: `npm run typecheck` (`tsc --noEmit` over `extensions/`, `factory/bin/` and `tests/`), `npm run lint` (`oxlint --deny-warnings`), `npm test` (unit tests; `tests/integration` is skipped unless `EGM_E2E` is set because it spawns the real pi CLI and spends model quota) and `npm run check:content` (frontmatter and relative-link integrity). There is no build step.
 - No dev server: a library/agent tool has no port.
 
 ## Software factory

@@ -92,8 +92,8 @@ describe("package.json manifest", () => {
     }
   });
 
-  it("devDependencies contain only vitest and typescript", () => {
-    expect(Object.keys(pkg.devDependencies ?? {}).sort()).toEqual(["typescript", "vitest"]);
+  it("devDependencies contain only the dev toolchain (oxlint, typescript, vitest)", () => {
+    expect(Object.keys(pkg.devDependencies ?? {}).sort()).toEqual(["oxlint", "typescript", "vitest"]);
   });
 
   it("keywords include 'pi-package'", () => {

@@ -5,7 +5,7 @@
  *
  * The module imports only node builtins, so nothing here is host-gated.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getGoldfishRetryBackoffMs } from "../../extensions/lib/artifact-dir.ts";
 import {
   buildAllFailedMessage,

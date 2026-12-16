@@ -2,7 +2,15 @@
   "name": "pi-elephant-goldfish",
   "version": "0.2.0",
   "description": "Elephant-Goldfish Model (EGM) for Pi: draft specs with a deep-context Elephant and stress-test them with zero-context Goldfish reviewers.",
-  "keywords": ["pi-package", "pi", "pi-coding-agent", "spec-driven-development", "design-documents", "design-review", "elephant-goldfish-model"],
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-coding-agent",
+    "spec-driven-development",
+    "design-documents",
+    "design-review",
+    "elephant-goldfish-model"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -27,20 +35,26 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings",
     "check:content": "node scripts/check-content.mjs"
   },
   "devDependencies": {
+    "oxlint": "^1.98.0",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4"
   },
   "pi": {
-    "extensions": ["extensions/*.ts"],
-    "skills": ["skills/*"],
+    "extensions": [
+      "extensions/*.ts"
+    ],
+    "skills": [
+      "skills/*"
+    ],
     "prompts": []
   },
   "peerDependencies": {
-    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*",
     "typebox": "*"

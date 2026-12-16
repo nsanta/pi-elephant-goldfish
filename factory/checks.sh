@@ -5,8 +5,8 @@
 # the working directory. Keep it fast, deterministic and non-interactive: no
 # watch modes, no prompts, nothing that rewrites files.
 #
-# What this package has (package.json): unit tests, a strict TypeScript check
-# and content checks. There is no lint or build step: pi loads the TypeScript
+# What this package has (package.json): unit tests, a strict TypeScript check,
+# a lint pass and content checks. There is no build step: pi loads the TypeScript
 # sources directly and `files` in package.json is what gets published.
 set -euo pipefail
 
@@ -17,6 +17,9 @@ npm ci --prefer-offline --no-audit --no-fund
 
 # Strict TypeScript check over extensions/, factory/bin/ and tests/ (tsc --noEmit).
 npm run typecheck
+
+# Oxlint over the package with warnings treated as errors (.oxlintrc.json).
+npm run lint
 
 # Unit tests: offline, deterministic, about a second. The extension modules
 # import host packages (typebox, @earendil-works/pi-*) from the installed pi

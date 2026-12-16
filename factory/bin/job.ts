@@ -76,7 +76,7 @@ import {
   tallyLine,
 } from "./lib/egm.ts";
 import {
-  LEVELS, ValueError, isSetting, parseModel, resolveInherit, unavailable, validModel,
+  ValueError, isSetting, parseModel, resolveInherit, unavailable, validModel,
 } from "./lib/models.ts";
 import {
   type TokenCount, type Tokens, round2, scanCost, tokenTotal,
@@ -1159,7 +1159,7 @@ function cmdAgents(job: Job, spec: string): void {
   const egm = parsed.egm;
   delete parsed.egm;
   job.agents = { ...job.agents, ...parsed };
-  if (egm) job.egm = { ...(job.egm ?? {}), ...egm };
+  if (egm) job.egm = { ...job.egm, ...egm };
   save(job);
 }
 
@@ -1181,7 +1181,7 @@ function spawnRecord(setting: string): Record<string, string | null> {
 function roleSteps(job: Job, role: string): Record<string, string | null> {
   if (!RUN_ROLES.includes(role)) die(`unknown role ${repr(role)}; one of: ${RUN_ROLES.join(", ")}`);
   const agents = job.agents ?? {};
-  return role === "reviewers" ? { ...(agents.reviewers ?? {}) } : { [role]: agents[role] ?? null };
+  return role === "reviewers" ? { ...agents.reviewers } : { [role]: agents[role] ?? null };
 }
 
 // ---- EGM commands ----------------------------------------------------------
