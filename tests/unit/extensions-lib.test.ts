@@ -10,10 +10,9 @@
  *   resolved (see vitest.config.ts), the aliases are unset and importing the
  *   module would fail.
  *
- * Coverage gap (documented, not silent): goldfish.ts's buildChildPrompt and
- * tallySeverities are module-private and extensions/** is outside this test
- * suite's authorized edit surfaces, so they cannot be imported here. They are
- * exercised indirectly by the env-gated integration suite instead.
+ * Coverage note: goldfish.ts's tool registration and spawn orchestration are
+ * exercised by the env-gated integration suite; its pure prompt/tally/report
+ * helpers live in goldfish-report.ts and are unit-tested directly.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -237,6 +236,16 @@ describe("resolvePersona", () => {
     } finally {
       rmSync(ws, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("allows a '..'-prefixed filename that is still inside the workspace", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-persona-ws-"));
+    try {
+      writeFileSync(path.join(ws, "..notes.md"), "# notes\n");
+      expect(resolvePersona("./..notes.md", ws).absolutePath).toBe(path.join(ws, "..notes.md"));
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
     }
   });
 });

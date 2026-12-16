@@ -23,7 +23,7 @@ const MUTATING_TOOLS = new Set(["write", "edit"]);
 
 function isWithin(root: string, target: string): boolean {
   const rel = path.relative(root, target);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /** Resolve symlinks in the deepest existing ancestor of `target`, keeping the rest. */

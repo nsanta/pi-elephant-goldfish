@@ -302,7 +302,7 @@ export function extractJson(text: string): unknown | undefined {
 /** True when `target` is lexically inside `root` (or equal to it). */
 function isWithin(root: string, target: string): boolean {
   const rel = path.relative(root, target);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /** True for a relative path with no root prefix, drive letter, null byte, or `..` segment. */

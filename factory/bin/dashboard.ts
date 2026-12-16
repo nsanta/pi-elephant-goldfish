@@ -14,9 +14,16 @@
 // Run by Node directly (type stripping); `dashboard` beside this file is the launcher.
 
 import { createServer } from "node:http";
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  allowedHost,
+  confinedFile,
+  listJobIds,
+  listRunSummaries,
+  markdownFiles,
+} from "./lib/dashboard-core.ts";
 
 const FACTORY = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const JOBS = join(FACTORY, "jobs");
@@ -45,34 +52,6 @@ function die(msg: string): never {
   process.exit(2);
 }
 
-/** Every `.md` under `dir`, as posix paths relative to it, sorted. */
-function markdownFiles(dir: string, prefix = ""): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir).sort()) {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) out.push(...markdownFiles(path, `${prefix}${name}/`));
-    else if (name.endsWith(".md")) out.push(`${prefix}${name}`);
-  }
-  return out;
-}
-
-/** Folders with a job.json, sorted; `_runs` and anything else without one is not a job. */
-function jobIds(): string[] {
-  if (!existsSync(JOBS)) return [];
-  return readdirSync(JOBS).sort().filter((name) => !name.startsWith("_") && existsSync(join(JOBS, name, "job.json")));
-}
-
-/** The run summaries in jobs/_runs/, newest first. */
-function runSummaries(): string[] {
-  const dir = join(JOBS, "_runs");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => /^run-\d{8}T\d{6}Z\.html$/.test(name))
-    .map((name) => ({ name, mtime: statSync(join(dir, name)).mtimeMs }))
-    .sort((a, b) => b.mtime - a.mtime || (a.name < b.name ? 1 : -1))
-    .map((r) => r.name);
-}
-
 function json(res: import("node:http").ServerResponse, body: unknown): void {
   const text = JSON.stringify(body);
   res.writeHead(200, { "Content-Type": TYPES[".json"], "Content-Length": Buffer.byteLength(text), "Cache-Control": "no-store" });
@@ -84,30 +63,9 @@ function notFound(res: import("node:http").ServerResponse, what: string): void {
   res.end(`no ${what} here\n`);
 }
 
-/** Only serve requests addressed to the loopback host this server binds. */
-function allowedHost(header: string | undefined): boolean {
-  const host = (header ?? "").trim().toLowerCase();
-  if (!host) return false;
-  const name = host.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
-  return name === "127.0.0.1" || name === "localhost" || name === "::1";
-}
-
-/** Resolve `target` to a real file inside factory/, refusing symlinks that escape it. */
-function confinedFile(target: string): string | null {
-  try {
-    const root = realpathSync(FACTORY);
-    const real = realpathSync(target);
-    const rel = relative(root, real);
-    if (!rel || rel.startsWith("..") || resolve(root, rel) !== real) return null;
-    return statSync(real).isFile() ? real : null;
-  } catch {
-    return null;
-  }
-}
-
 /** A file's bytes, with its type; the method's HEAD leaves the body out. */
 function sendFile(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, target: string): void {
-  const file = confinedFile(target);
+  const file = confinedFile(FACTORY, target);
   if (file === null) {
     notFound(res, "such file");
     return;
@@ -136,8 +94,8 @@ function serve(req: import("node:http").IncomingMessage, res: import("node:http"
   }
   if (pathname.includes("\0")) return notFound(res, "such path");
   // The three listings the page reads, in place of the indexes it scraped.
-  if (pathname === "/jobs/") return json(res, { jobs: jobIds() });
-  if (pathname === "/jobs/_runs/") return json(res, { runs: runSummaries() });
+  if (pathname === "/jobs/") return json(res, { jobs: listJobIds(JOBS) });
+  if (pathname === "/jobs/_runs/") return json(res, { runs: listRunSummaries(JOBS) });
   const job = /^\/jobs\/([0-9a-z][0-9a-z-]*)\/$/.exec(pathname);
   if (job) {
     const dir = join(JOBS, job[1]);
