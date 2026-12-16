@@ -699,6 +699,7 @@ function sync(job: Job): [Job, TokenCount] {
       decision: h.DECISION ?? null,
       rescoped: h.RESCOPED === "yes",
       risk: h.RISK ?? null,
+      spec_review: h["SPEC REVIEW"] === "full" || h["SPEC REVIEW"] === "lean" ? h["SPEC REVIEW"] : null,
       surfaces: (h.SURFACES ?? "").split(",").map((s) => s.trim()).filter((s) => s && s !== "none"),
     };
   }
@@ -729,7 +730,7 @@ function sync(job: Job): [Job, TokenCount] {
 // (every install made before the section existed) has every feature off.
 const EGM_DEFAULTS = {
   spec: { enabled: true, reviewers: ["zoom_out", "codebase_details", "comprehension"],
-    standards: { zoom_out: "zoom-out-standard" }, reaudit: true },
+    standards: { zoom_out: "zoom-out-standard" }, reaudit: true, mode: "full", lean: { reviewers: ["zoom_out"] } },
   code_review: { low: [], medium: [], high: [] },
   drift: { after_merge: false, issue_label: "factory:drift" },
   context: [] as string[],
@@ -871,10 +872,14 @@ function lensExcludeProblems(): string[] {
  * LEVELS, null when the key is absent or names no level (the reviewers then inherit the
  * orchestrator's). The one reading `job egm plan` and `job check` share. Read from the config
  * directly, so an `egm` section that is null or not an object is skipped, never thrown on. */
+function isLevel(value: unknown): value is string {
+  return LEVELS.includes(value as string);
+}
+
 function egmThinking(): string | null {
   const egm = CONFIG.egm;
   const thinking = egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.thinking : undefined;
-  return LEVELS.includes(thinking) ? thinking : null;
+  return isLevel(thinking) ? thinking : null;
 }
 
 /** The static check of `egm.thinking`, whenever the key is present: one problem when it isn't a
@@ -883,6 +888,60 @@ function egmThinkingProblems(): string[] {
   const egm = CONFIG.egm;
   if (egm === null || typeof egm !== "object" || Array.isArray(egm) || !("thinking" in egm) || egmThinking() !== null) return [];
   return [`config.json egm.thinking: ${repr(egm.thinking)} isn't a thinking level (one of: ${LEVELS.join(", ")})`];
+}
+
+/** The static check of `egm.spec.mode` and `egm.spec.lean`, whenever each is present whatever `enabled`
+ * says: the mode is `"full"` or `"lean"`; `lean` is an object whose `reviewers`, when present, is a
+ * non-empty array of strings and whose `thinking`, when present, is a level. Read from the config
+ * directly, as specRisksProblems() is. */
+function specLeanProblems(): string[] {
+  const egm = CONFIG.egm;
+  const spec = egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.spec : undefined;
+  if (spec === null || typeof spec !== "object" || Array.isArray(spec)) return [];
+  const problems: string[] = [];
+  if ("mode" in spec && spec.mode !== "full" && spec.mode !== "lean") problems.push(`config.json egm.spec.mode: ${repr(spec.mode)} isn't "full" or "lean"`);
+  if (!("lean" in spec)) return problems;
+  const lean = spec.lean;
+  if (lean === null || typeof lean !== "object" || Array.isArray(lean)) return [...problems, "config.json egm.spec.lean must be an object (reviewers, an optional thinking level)"];
+  if ("reviewers" in lean) {
+    const reviewers = lean.reviewers;
+    if (!Array.isArray(reviewers) || !reviewers.length) problems.push("config.json egm.spec.lean.reviewers must be a non-empty array of strings");
+    else if (reviewers.some((r) => typeof r !== "string")) problems.push(`config.json egm.spec.lean.reviewers has ${reviewers.filter((r) => typeof r !== "string").map(repr).join(", ")}: only strings`);
+  }
+  if ("thinking" in lean && !isLevel(lean.thinking)) problems.push(`config.json egm.spec.lean.thinking: ${repr(lean.thinking)} isn't a thinking level (one of: ${LEVELS.join(", ")})`);
+  return problems;
+}
+
+/** The shape of the spec Goldfish pass a job runs: the mode, where it comes from and the reviewers
+ * it runs. One rule, the one the docs restate: the label `job create` recorded (`spec_review_label`)
+ * beats intake's `SPEC REVIEW` line, which beats `egm.spec.mode` (else `full`). A value `job check`
+ * would refuse reads as its default, never a failure: a mode that isn't `"lean"` runs the full pass;
+ * `egm.spec.lean` that isn't an object, or whose `reviewers` isn't a non-empty array of strings, runs
+ * `EGM_DEFAULTS` (one `zoom_out`). Whether the pass runs at all is specPassOff, applied after this;
+ * `job sync`, `job show` and the plan builder all read this one function. */
+function specReview(job: Job): { mode: "full" | "lean"; source: "label" | "intake" | "config"; reviewers: string[] } {
+  const cfg = egmConfig().spec ?? {};
+  const label = job.spec_review_label, intake = (job.intake ?? {}).spec_review;
+  let mode: "full" | "lean", source: "label" | "intake" | "config";
+  if (label === "lean" || label === "full") [mode, source] = [label, "label"];
+  else if (intake === "lean" || intake === "full") [mode, source] = [intake, "intake"];
+  else [mode, source] = [cfg.mode === "lean" ? "lean" : "full", "config"];
+  if (mode === "full") return { mode, source, reviewers: cfg.reviewers };
+  const lean = cfg.lean;
+  const reviewers = lean !== null && typeof lean === "object" && !Array.isArray(lean) && Array.isArray(lean.reviewers) && lean.reviewers.length && lean.reviewers.every((r: unknown) => typeof r === "string") ? lean.reviewers : EGM_DEFAULTS.spec.lean.reviewers;
+  return { mode, source, reviewers };
+}
+
+/** `egm.spec.lean.thinking` when it is a level, null when absent or not one: the lean pass's own level. */
+function specLeanThinking(): string | null {
+  const lean = (egmConfig().spec ?? {}).lean;
+  return lean !== null && typeof lean === "object" && !Array.isArray(lean) && isLevel(lean.thinking) ? lean.thinking : null;
+}
+
+/** The thinking level a lean pass asks its reviewers for: its own when it is a level, else the full
+ * pass's (egmThinking). Null means the plan carries no `thinking`. */
+function leanThinking(): string | null {
+  return specLeanThinking() ?? egmThinking();
 }
 
 /** The file-derived half of job['egm']: the spec sub-step and the review
@@ -1120,6 +1179,13 @@ function cmdCreate(number: string): void {
   if (problems.length) {
     die([`issue #${number} fails the issue contract`, ...problems.map((p) => `issue: ${p}`), "", `fix: /factory issue fix ${number}, or edit the issue on GitHub`].join("\n"));
   }
+  // The spec pass label the issue carries, if the project configures the two: one or none, and refused
+  // before any folder is written when it carries both.
+  const specLabels = (["lean", "full"] as const).filter((mode) => {
+    const name = (LABELS ?? {})[mode];
+    return typeof name === "string" && issue.labels.some((l: any) => l.name === name);
+  });
+  if (specLabels.length === 2) die(`issue #${number} carries both ${LABELS.lean} and ${LABELS.full}: the spec Goldfish pass is lean or full, never both`);
   mkdirSync(JOBS, { recursive: true });
   const numbers = readdirSync(JOBS).filter((name) => /^\d{3}/.test(name)).map((name) => Number(name.split("-")[0]));
   const jobId = `${String(Math.max(0, ...numbers) + 1).padStart(3, "0")}-${slugify(issue.title)}`;
@@ -1130,6 +1196,7 @@ function cmdCreate(number: string): void {
     branch: `factory/${jobId}`,
     worktree: join(REPO, ".worktrees", jobId),
     stage: "intake", round: 0, round_limit: CONFIG.max_rounds,
+    spec_review_label: specLabels[0] ?? null,
     intake: null, agents: baseAgents(), runs: {}, spawned: {}, gate: null, reviews: {},
     egm: {}, cost_usd: 0, model_spend: {}, report_cost_usd: 0, report: null,
     started: now(), ended: null,
@@ -1367,15 +1434,19 @@ function egmPlan(job: Job, kind: string): Record<string, any> {
   const d = jobDir(job.id);
   const worktree = job.worktree;
   require_(existsSync(worktree), `${job.id}: the worktree ${worktree} is gone`);
-  const context: string[] = [join(d, "issue.md"), join(d, "intake.md")];
+  // A lean spec pass has no reading list: its reviewers read the spec alone, whatever `egm.context` holds.
+  const lean = kind === "spec" && specReview(job).mode === "lean";
+  const context: string[] = lean ? [] : [join(d, "issue.md"), join(d, "intake.md")];
   let reviewers_: string[], standards: Record<string, string>, target: string, out: string, semantic: string;
   let diff: ReturnType<typeof lensDiff> | null = null;
   if (kind === "spec") {
     const off = specPassOff(job);
     if (off) die(`${job.id}: ${off}`);
     const specCfg = cfg.spec ?? {};
-    reviewers_ = specCfg.reviewers;
-    standards = specCfg.standards ?? {};
+    const review = specReview(job);
+    reviewers_ = review.reviewers;
+    // The standards of the reviewers that run, as the review kind keeps them: `{}` when none has one.
+    standards = Object.fromEntries(Object.entries(specCfg.standards ?? {}).filter(([r]) => !lean || reviewers_.includes(r))) as Record<string, string>;
     target = join(d, "spec.md");
     out = `spec-goldfish-${passFiles(job).length + 1}.md`;
     semantic = `This is the spec a builder will implement from, not an implementation plan; it must not name files. Code root for every relative path: ${worktree}.`;
@@ -1395,12 +1466,14 @@ function egmPlan(job: Job, kind: string): Record<string, any> {
     context.push(join(d, "spec.md"), patch);
     semantic = `build.md is the builder's own account of round ${job.round}; verify every claim against the code at ${worktree} (diff in round-${job.round}/diff.patch), never against the main checkout. Code root for every path: ${worktree}.`;
   }
-  context.push(...["AGENTS.md", "factory/project.md"].map((p) => join(worktree, p)));
-  context.push(...((cfg.context ?? []) as string[]).map((c) => join(worktree, c)));
+  if (!lean) {
+    context.push(...["AGENTS.md", "factory/project.md"].map((p) => join(worktree, p)));
+    context.push(...((cfg.context ?? []) as string[]).map((c) => join(worktree, c)));
+  }
   if (diff) context.push(...diff.paths.map((f) => join(worktree, f)));
   const plan: Record<string, any> = { reviewers: reviewers_, targetFile: target, semanticTarget: semantic,
     goldfishContext: context.filter((p) => existsSync(p)), standards, mode: "review", outputFileName: out, slug: job.id };
-  const thinking = egmThinking();
+  const thinking = lean ? leanThinking() : egmThinking();
   if (thinking !== null) plan.thinking = thinking;
   return plan;
 }
@@ -1651,6 +1724,12 @@ function cmdSummary(args: string[]): void {
 function cmdShow(job: Job): void {
   const [, tokens] = sync(job); // for display only; the orchestrator owns the saved state
   console.log(`${job.id}: ${job.stage} round ${job.round}, $${money(job.cost_usd)} as priced by pi (children only)`);
+  const off = specPassOff(job);
+  if (off) console.log(`Spec review: off; ${off}`);
+  else {
+    const review = specReview(job);
+    console.log(`Spec review: ${review.mode} (${review.source}); reviewers: ${review.reviewers.join(", ")}`);
+  }
   const rows: Row[][] = [["tokens", "model", "in", "cache", "out", "calls"]];
   for (const [model, t] of Object.entries(tokens.models)) rows.push(["Tokens", model, t.in, t.cache, t.out, t.calls]);
   rows.push(["Tokens (orchestrator)", "-", tokens.orchestrator.in, tokens.orchestrator.cache, tokens.orchestrator.out, tokens.orchestrator.calls]);
@@ -1958,6 +2037,7 @@ function cmdCheck(): void {
   problems.push(...specReauditOnProblems());
   problems.push(...lensExcludeProblems());
   problems.push(...egmThinkingProblems());
+  problems.push(...specLeanProblems());
 
   // Optional: absent, every routed reviewer of a round is spawned at once (skills/factory/SKILL.md, review).
   const perBatch = CONFIG.reviewers_per_batch;
@@ -1999,8 +2079,10 @@ function cmdCheck(): void {
   if (!problems.length) console.log(egmAnyOn() ? "egm ok" : "egm off");
   // Informational, never a problem, and printed when that line is not: egm_goldfish takes no
   // `thinking` argument until nsanta/pi-elephant-goldfish#1 lands, so until then the key does nothing.
-  const thinking = egmThinking();
-  if (thinking !== null) console.log(`egm.thinking is \`${thinking}\`: the installed pi-elephant-goldfish must accept a thinking argument (nsanta/pi-elephant-goldfish#1) or the key does nothing`);
+  // Each key names itself: the full pass reads `egm.thinking`, a lean pass `egm.spec.lean.thinking` first.
+  for (const [key, thinking] of [["egm.thinking", egmThinking()], ["egm.spec.lean.thinking", specLeanThinking()]] as Array<[string, string | null]>) {
+    if (thinking !== null) console.log(`${key} is \`${thinking}\`: the installed pi-elephant-goldfish must accept a thinking argument (nsanta/pi-elephant-goldfish#1) or the key does nothing`);
+  }
 
   // The scripts match the configured labels by name: one missing on GitHub is an empty queue.
   const wanted = configuredLabels();
@@ -2078,24 +2160,28 @@ function dashboardProblems(): string[] {
 
 // ---- the install's labels, leftovers and repo settings ------------------------
 
-/** The package's four labels: the colour and description of the `gh label create` command a missing one comes with. */
+/** The package's six labels: the colour and description of the `gh label create` command a missing one comes with. */
 const PACKAGE_LABELS: Record<string, [string, string]> = {
   factory: ["5319E7", "Build this with the software factory"],
   "factory:needs-info": ["FBCA04", "The factory asked the author a question"],
   "factory:needs-human": ["D93F0B", "The factory needs a human decision on the PR"],
   "factory:drift": ["0E8A16", "Design drift found after a factory job merged"],
+  "factory:lean": ["C5DEF5", "Run the lean spec Goldfish pass, whatever intake or the project default say"],
+  "factory:full": ["1D76DB", "Run the full spec Goldfish pass, whatever intake or the project default say"],
 };
 /** The line the template's checks.sh ends with; a project's own script doesn't have it. */
 const CHECKS_PLACEHOLDER = "factory/checks.sh has no checks yet";
 
-/** The labels config.json names, which the scripts match by name: the three under `labels`, and the
- * drift label whenever the `egm` section exists (`/factory drift` works on demand). */
+/** The labels config.json names, which the scripts match by name: the three under `labels`, then the
+ * drift label whenever the `egm` section exists (`/factory drift` works on demand), then the two spec
+ * pass labels when the project configures them. */
 function configuredLabels(): string[] {
   const names = [LABELS?.queue, LABELS?.needs_info, LABELS?.needs_human].filter((name): name is string => typeof name === "string");
-  return Object.keys(egmConfig()).length ? [...names, egmConfig().drift.issue_label ?? "factory:drift"] : names;
+  const pass = [LABELS?.lean, LABELS?.full].filter((name): name is string => typeof name === "string");
+  return Object.keys(egmConfig()).length ? [...names, egmConfig().drift.issue_label ?? "factory:drift", ...pass] : [...names, ...pass];
 }
 
-/** The command that adds a missing label: the package's own for its four, the bare name for a renamed one. */
+/** The command that adds a missing label: the package's own for its six, the bare name for a renamed one. */
 function labelCreate(name: string): string {
   const known = Object.hasOwn(PACKAGE_LABELS, name) ? PACKAGE_LABELS[name] : undefined;
   return known ? `gh label create ${name} --color ${known[0]} --description "${known[1]}"` : `gh label create ${name}`;
@@ -2328,7 +2414,9 @@ function main(argv: string[]): void {
       save(job);
       const reviews = Object.entries(job.reviews ?? {}).map(([k, v]) => `${k}:${v}`).join(" ");
       const step = (job.egm?.spec ?? {}).step ?? "off";
-      const egm = step !== "off" ? ` egm ${step}` : "";
+      // Only the `review` step names the pass's shape: the mode and where it was chosen.
+      const review = step === "review" ? specReview(job) : null;
+      const egm = step !== "off" ? ` egm ${step}${review ? ` (${review.mode}, ${review.source})` : ""}` : "";
       let report = "";
       if (job.report !== null) {
         report = " report " + reportColumn(job.report);
