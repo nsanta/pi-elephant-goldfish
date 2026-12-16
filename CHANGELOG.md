@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Strict TypeScript check (`npm run typecheck` / `tsconfig.json`), a GitHub Actions `check` workflow, and `engines.node >=22.18.0`.
+- Bootstrap worker write guard (`extensions/lib/bootstrap-guard.ts`): `write`/`edit` calls are confined to the target tree (symlink-aware, fails closed without a root flag).
+- Shared child-process runner (`extensions/lib/child-process.ts`) with bounded output capture (`child-stream.ts`), plus shared factory text helpers (`factory/bin/lib/text.ts`) used by `job` and `gate`.
+
+### Changed
+
+- Artifact directory markers in `AGENTS.md`/`CLAUDE.md` must resolve inside the workspace; persona/standard paths are confined to the workspace or package root and must be regular files.
+- `egm_state` requires a plain JSON object within 16 KiB; `egm_ask` rejects fewer than two usable options after normalization.
+- `egm_bootstrap` validates worker-returned paths, rejects contract files/links escaping the target tree, and writes reports atomically with unique names; pure discovery/pruning/verification logic moved to `extensions/lib/bootstrap-core.ts`.
+- Factory job ids and `job.json` ids are validated, malformed session JSONL lines are skipped, and `job egm import` requires a regular file; the dashboard checks the loopback `Host`, confines files by realpath, validates job ids, and sends `nosniff`.
+- Skill harness pointer updated to `docs/pi.html` via `scripts/adapt-pi.mjs`; `scripts/sync-upstream.sh` adapts in staging and swaps vendored trees only on success.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
