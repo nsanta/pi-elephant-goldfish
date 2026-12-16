@@ -113,3 +113,8 @@ export function surfaceOff(surface: string): boolean {
 export function surfaceLabel(surface: string): string {
   return surfaceOff(surface) ? `${surface} (off)` : surface;
 }
+
+/** Folder for one job id under the factory jobs directory. */
+export function jobDir(jobId: string): string {
+  return join(JOBS, jobId);
+}
