@@ -2,9 +2,10 @@
  * Pure-function tests for the extension library modules.
  *
  * - paths.ts (resolvePersona/resolveStandard) and artifact-dir.ts
- *   (resolveArtifactDir) and commands.ts (stripFrontmatter/buildCommandPayload)
- *   import only node builtins at runtime: they run unconditionally.
- * - bootstrap.ts value-imports `typebox`, so its tests are gated with
+ *   (resolveArtifactDir), commands.ts (stripFrontmatter/buildCommandPayload)
+ *   and bootstrap-core.ts import only node builtins at runtime: they run
+ *   unconditionally.
+ * - state.ts value-imports `typebox`, so its tests are gated with
  *   describe.skipIf(!hostResolved): when the local pi installation cannot be
  *   resolved (see vitest.config.ts), the aliases are unset and importing the
  *   module would fail.
@@ -20,6 +21,8 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { hostResolved } from "../helpers/host.ts";
+
+import * as bootstrap from "../../extensions/lib/bootstrap-core.ts";
 
 import {
   askOptionsProblem,
@@ -672,16 +675,10 @@ describe("buildCommandPayload", () => {
 });
 
 // ---------------------------------------------------------------------------
-// bootstrap.ts — host-gated pure functions
+// bootstrap-core.ts — pure functions (host-free)
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () => {
-  let bootstrap: typeof import("../../extensions/lib/bootstrap.ts");
-
-  beforeAll(async () => {
-    bootstrap = await import("../../extensions/lib/bootstrap.ts");
-  });
-
+describe("bootstrap-core pure functions", () => {
   describe("extractJson", () => {
     it("parses a plain JSON object", () => {
       expect(bootstrap.extractJson('{"a": 1}')).toEqual({ a: 1 });
@@ -866,7 +863,7 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
 
   describe("verifyContractFiles on a temp-scaffolded tree", () => {
     let root = "";
-    let discovered: import("../../extensions/lib/bootstrap.ts").DiscoveredTree;
+    let discovered: import("../../extensions/lib/bootstrap-core.ts").DiscoveredTree;
 
     const peanutReadme = (linkTarget: string, verification = "Run `npm test`.") =>
       [

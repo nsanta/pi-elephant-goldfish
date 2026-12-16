@@ -7,8 +7,6 @@
  * the tool result only carries the report path and a summary, never the full
  * report content).
  */
-import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -21,18 +19,14 @@ import {
   resolveArtifactPath,
 } from "./artifact-dir.ts";
 import {
-  MAX_CHILD_STDERR_CHARS,
-  MAX_CHILD_STDOUT_CHARS,
-  appendCapped,
-} from "./child-stream.ts";
+  PI_UNAVAILABLE_GUIDANCE,
+  findPiBinary,
+  runChildProcess,
+  type ChildResult,
+} from "./child-process.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
 
 const CHILD_TOOLS = "read,grep,find,ls";
-const STDERR_TAIL_CHARS = 500;
-const KILL_ESCALATION_MS = 5_000;
-
-const PI_UNAVAILABLE_GUIDANCE =
-  "The pi binary is unavailable, so zero-context Goldfish review cannot run. Stop and tell the user: a review in the same context is not a Goldfish review.";
 
 const GoldfishParams = Type.Object({
   reviewers: Type.Array(Type.String(), {
@@ -100,50 +94,6 @@ interface ChildOutcome {
   errorMessage?: string;
 }
 
-/** Locate an executable `pi` on PATH; null when unresolvable. */
-function findPiBinary(): string | null {
-  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    const candidate = path.join(dir, "pi");
-    try {
-      fsAccessOk(candidate);
-      return candidate;
-    } catch {
-      // Not executable here; keep scanning.
-    }
-  }
-  return null;
-}
-
-function fsAccessOk(file: string): void {
-  accessSync(file, constants.X_OK);
-}
-
-function killChildEscalating(child: ReturnType<typeof spawn>): void {
-  try {
-    child.kill("SIGTERM");
-  } catch {
-    // Already gone.
-  }
-  const escalation = setTimeout(() => {
-    try {
-      child.kill("SIGKILL");
-    } catch {
-      // Already gone.
-    }
-  }, KILL_ESCALATION_MS);
-  escalation.unref?.();
-  child.once("close", () => clearTimeout(escalation));
-}
-
-interface ChildResult {
-  status: ReviewerStatus;
-  stdout: string;
-  stderrTail?: string;
-  exitCode?: number | null;
-  errorMessage?: string;
-}
-
 /**
  * Run one `pi --print` reviewer child. Resolves (never rejects); failures are
  * encoded in `status`. Kills the child on timeout (SIGTERM then SIGKILL after
@@ -156,75 +106,13 @@ function runGoldfishChild(
   timeoutMs: number,
   signal: AbortSignal | undefined,
 ): Promise<ChildResult> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let timedOut = false;
-    let stdout = "";
-    let stderr = "";
-
-    const child = spawn(piBinary, ["--print", "--no-session", "--tools", CHILD_TOOLS, prompt], {
-      cwd: workspaceRoot,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-
-    const finish = (status: ReviewerStatus, errorMessage?: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      signal?.removeEventListener("abort", onOuterAbort);
-      resolve({
-        status,
-        stdout,
-        stderrTail: stderr ? stderr.slice(-STDERR_TAIL_CHARS) : undefined,
-        exitCode: child.exitCode,
-        errorMessage,
-      });
-    };
-
-    const onOuterAbort = () => killChildEscalating(child);
-    signal?.addEventListener("abort", onOuterAbort, { once: true });
-
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      killChildEscalating(child);
-    }, timeoutMs);
-
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => {
-      stdout = appendCapped(stdout, chunk, MAX_CHILD_STDOUT_CHARS);
-    });
-    child.stderr?.on("data", (chunk: string) => {
-      stderr = appendCapped(stderr, chunk, MAX_CHILD_STDERR_CHARS);
-    });
-
-    child.on("error", (err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") {
-        finish("error", PI_UNAVAILABLE_GUIDANCE);
-        return;
-      }
-      finish("error", err.message);
-    });
-
-    child.on("close", (code, signalName) => {
-      if (signal?.aborted) {
-        finish("error", "aborted by user");
-        return;
-      }
-      if (timedOut) {
-        finish("timeout");
-        return;
-      }
-      if (code === 0) {
-        finish("ok");
-        return;
-      }
-      finish(
-        "error",
-        `exited with code ${code ?? "null"}${signalName ? ` (signal ${signalName})` : ""}`,
-      );
-    });
+  return runChildProcess({
+    binary: piBinary,
+    args: ["--print", "--no-session", "--tools", CHILD_TOOLS, prompt],
+    cwd: workspaceRoot,
+    timeoutMs,
+    signal,
+    unavailableGuidance: PI_UNAVAILABLE_GUIDANCE,
   });
 }
 
