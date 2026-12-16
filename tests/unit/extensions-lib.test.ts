@@ -2,8 +2,10 @@
  * Pure-function tests for the extension library modules.
  *
  * - paths.ts (resolvePersona/resolveStandard) and artifact-dir.ts
- *   (resolveArtifactDir), commands.ts (stripFrontmatter/buildCommandPayload)
- *   and bootstrap-core.ts import only node builtins at runtime: they run
+ *   (resolveArtifactDir), commands.ts (stripFrontmatter/buildCommandPayload),
+ *   bootstrap-core.ts, child-process.ts, child-stream.ts, goldfish-report.ts,
+ *   goldfish-review.ts, goldfish-async.ts, goldfish-args.ts and
+ *   goldfish-guard.ts import only node builtins at runtime: their tests run
  *   unconditionally.
  * - state.ts value-imports `typebox`, so its tests are gated with
  *   describe.skipIf(!hostResolved): when the local pi installation cannot be
@@ -11,8 +13,9 @@
  *   module would fail.
  *
  * Coverage note: goldfish.ts's tool registration and spawn orchestration are
- * exercised by the env-gated integration suite; its pure prompt/tally/report
- * helpers live in goldfish-report.ts and are unit-tested directly.
+ * exercised by the env-gated integration suite; its pure prompt/tally helpers
+ * live in goldfish-report.ts, and the report/async shaping is unit-tested in
+ * goldfish-review.test.ts and goldfish-async.test.ts.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";

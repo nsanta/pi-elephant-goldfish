@@ -1,14 +1,9 @@
 /**
- * Pure tests for the Goldfish prompt, severity tally, and report builders
+ * Pure tests for the Goldfish prompt and severity-tally helpers
  * (extensions/lib/goldfish-report.ts) — no Pi host runtime needed.
  */
 import { describe, expect, it } from "vitest";
-import {
-  buildChildPrompt,
-  buildReport,
-  singleLine,
-  tallySeverities,
-} from "../../extensions/lib/goldfish-report.ts";
+import { buildChildPrompt, tallySeverities } from "../../extensions/lib/goldfish-report.ts";
 
 describe("buildChildPrompt", () => {
   const base = {
@@ -61,62 +56,5 @@ describe("tallySeverities", () => {
 
   it("returns zeroes when no findings are present", () => {
     expect(tallySeverities("No findings.")).toEqual({ blocker: 0, major: 0, nit: 0 });
-  });
-});
-
-describe("buildReport", () => {
-  it("renders metadata, reviewer statuses, findings, stderr tails and errors", () => {
-    const report = buildReport({
-      targetFile: "/ws/design.md",
-      range: "1-20",
-      mode: "review",
-      semanticTarget: "the replay section",
-      outcomes: [
-        {
-          reviewer: { canonicalName: "zoom_out" },
-          standard: { canonicalName: "zoom-out-standard" },
-          status: "ok",
-          stdout: "Severity: Major\nDescription: gap\n",
-        },
-        {
-          reviewer: { canonicalName: "style" },
-          status: "error",
-          stdout: "",
-          stderrTail: "provider exploded",
-          errorMessage: "exited with code 1",
-        },
-      ],
-    });
-    expect(report).toContain("# Goldfish Review Report");
-    expect(report).toContain("- Target: /ws/design.md");
-    expect(report).toContain("- Range: 1-20");
-    expect(report).toContain("- Semantic target: the replay section");
-    expect(report).toContain("  - zoom_out (ok) (standard: zoom-out-standard)");
-    expect(report).toContain("  - style (error)");
-    expect(report).toContain("## zoom_out (ok)");
-    expect(report).toContain("## style (error)");
-    expect(report).toContain("(no output)");
-    expect(report).toContain("(stderr tail)\nprovider exploded");
-    expect(report).toContain("(error: exited with code 1)");
-  });
-
-  it("defaults the range to full file and omits empty stderr/error blocks for ok outcomes", () => {
-    const report = buildReport({
-      targetFile: "doc.md",
-      mode: "brainstorm",
-      outcomes: [
-        { reviewer: { canonicalName: "comprehension" }, status: "ok", stdout: "No findings." },
-      ],
-    });
-    expect(report).toContain("- Range: full file");
-    expect(report).not.toContain("(stderr tail)");
-    expect(report).not.toContain("(error:");
-  });
-});
-
-describe("singleLine", () => {
-  it("collapses whitespace and handles undefined", () => {
-    expect(singleLine(" a\n\tb  c ")).toBe("a b c");
-    expect(singleLine(undefined)).toBe("");
   });
 });

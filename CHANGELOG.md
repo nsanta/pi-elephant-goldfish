@@ -18,6 +18,8 @@ All notable changes to this project are documented in this file. The format is b
 - Factory job ids and `job.json` ids are validated, malformed session JSONL lines are skipped, and `job egm import` requires a regular file; the dashboard checks the loopback `Host`, confines files by realpath, validates job ids, and sends `nosniff`.
 - Skill harness pointer updated to `docs/pi.html` via `scripts/adapt-pi.mjs`; `scripts/sync-upstream.sh` adapts in staging and swaps vendored trees only on success.
 - Goldfish prompt/severity/report helpers and dashboard listing/containment helpers extracted into pure modules with direct unit tests; severity tally now also recognizes bold `**Severity:** Level` markers.
+- `egm_goldfish` retries a reviewer child whose exit shows a provider rate limit (HTTP `429` with rate-limit wording, or provider code `1302`) exactly once, inside the same tool call, before reporting it as failed. The retry runs alone: every first attempt finishes, then each rate-limited reviewer waits `EGM_GOLDFISH_RETRY_BACKOFF_MS` (new, default `30000` ms) and is rerun one at a time with the same prompt, tools, timeout and abort signal. When the retry fails too, the report keeps the first attempt's stderr tail; the report, the tool result and `details` say which reviewers were `retried once after a rate limit`. Timeouts, aborts, spawn failures and other errors are not retried.
+- `egm_goldfish` reviewer children run in JSON mode (`--mode json --no-session`) with per-reviewer token usage; `tools` and `maxToolCalls` narrow and cap child tool calls via a guard extension; `async: true` returns a handle and wakes the session when the pass finishes.
 
 ## [0.2.0] - 2026-12-09
 

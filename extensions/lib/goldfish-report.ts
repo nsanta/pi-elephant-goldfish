@@ -1,18 +1,8 @@
 /**
- * Pure prompt, severity-tally and report-building helpers for `egm_goldfish`.
- * Node-builtins-free, so they can be unit-tested without the Pi host runtime.
+ * Pure prompt and severity-tally helpers for `egm_goldfish`. Host-free
+ * (node-builtins-free), so they can be unit-tested without the Pi runtime.
+ * Report and async shaping live in `goldfish-review.ts` and `goldfish-async.ts`.
  */
-
-export type ReviewerStatus = "ok" | "timeout" | "error";
-
-export interface ReportOutcome {
-  reviewer: { canonicalName: string };
-  standard?: { canonicalName: string };
-  status: ReviewerStatus;
-  stdout: string;
-  stderrTail?: string;
-  errorMessage?: string;
-}
 
 export interface BuildChildPromptOptions {
   personaPath: string;
@@ -68,53 +58,4 @@ export function tallySeverities(text: string): { blocker: number; major: number;
     }
   }
   return tally;
-}
-
-/** Consolidated markdown report for the reviewer outcomes of one pass. */
-export function buildReport(options: {
-  targetFile: string;
-  range?: string;
-  mode: string;
-  semanticTarget?: string;
-  outcomes: readonly ReportOutcome[];
-}): string {
-  const lines: string[] = [];
-  lines.push("# Goldfish Review Report");
-  lines.push("");
-  lines.push(`- Target: ${options.targetFile}`);
-  lines.push(`- Range: ${options.range ?? "full file"}`);
-  lines.push(`- Mode: ${options.mode}`);
-  lines.push(`- Date: ${new Date().toISOString()}`);
-  if (options.semanticTarget) {
-    lines.push(`- Semantic target: ${options.semanticTarget}`);
-  }
-  lines.push("- Reviewers:");
-  for (const outcome of options.outcomes) {
-    const standardNote = outcome.standard ? ` (standard: ${outcome.standard.canonicalName})` : "";
-    lines.push(`  - ${outcome.reviewer.canonicalName} (${outcome.status})${standardNote}`);
-  }
-  lines.push("");
-  for (const outcome of options.outcomes) {
-    lines.push(`## ${outcome.reviewer.canonicalName} (${outcome.status})`);
-    lines.push("");
-    lines.push(outcome.stdout.trim().length > 0 ? outcome.stdout.trimEnd() : "(no output)");
-    if (outcome.status !== "ok") {
-      if (outcome.stderrTail) {
-        lines.push("");
-        lines.push("(stderr tail)");
-        lines.push(outcome.stderrTail);
-      }
-      if (outcome.errorMessage) {
-        lines.push("");
-        lines.push(`(error: ${outcome.errorMessage})`);
-      }
-    }
-    lines.push("");
-  }
-  return lines.join("\n");
-}
-
-/** Collapse whitespace to one line for summary/error text. */
-export function singleLine(text: string | undefined): string {
-  return (text ?? "").replace(/\s+/g, " ").trim();
 }
