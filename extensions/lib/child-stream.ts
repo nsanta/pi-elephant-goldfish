@@ -16,3 +16,8 @@ export function appendCapped(current: string, chunk: string, limit: number): str
   if (current.length >= limit) return current;
   return current + chunk.slice(0, limit - current.length);
 }
+
+/** Append `chunk` keeping only the last `limit` characters. */
+export function appendTailCapped(current: string, chunk: string, limit: number): string {
+  return (current + chunk).slice(-limit);
+}

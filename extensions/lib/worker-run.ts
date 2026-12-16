@@ -62,6 +62,7 @@ export async function runWorkerChild(
     return {
       status: "error",
       stdout: "",
+      stderr: "",
       exitCode: null,
       errorMessage: PI_UNAVAILABLE_GUIDANCE,
     };

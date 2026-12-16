@@ -15,6 +15,7 @@ import {
   MAX_CHILD_STDERR_CHARS,
   MAX_CHILD_STDOUT_CHARS,
   appendCapped,
+  appendTailCapped,
 } from "./child-stream.ts";
 
 const STDERR_TAIL_CHARS = 500;
@@ -29,6 +30,8 @@ export type ChildStatus = "ok" | "timeout" | "error";
 export interface ChildResult {
   status: ChildStatus;
   stdout: string;
+  /** Full stderr retained (capped tail), for guard markers and diagnostics. */
+  stderr: string;
   stderrTail?: string;
   exitCode?: number | null;
   errorMessage?: string;
@@ -92,6 +95,7 @@ export function runChildProcess(options: RunChildOptions): Promise<ChildResult> 
     return Promise.resolve({
       status: "error",
       stdout: "",
+      stderr: "",
       exitCode: null,
       errorMessage: "aborted by user",
     });
@@ -113,7 +117,7 @@ export function runChildProcess(options: RunChildOptions): Promise<ChildResult> 
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      resolve({ status: "error", stdout: "", exitCode: null, errorMessage: message });
+      resolve({ status: "error", stdout: "", stderr: "", exitCode: null, errorMessage: message });
       return;
     }
 
@@ -125,6 +129,7 @@ export function runChildProcess(options: RunChildOptions): Promise<ChildResult> 
       resolve({
         status,
         stdout,
+        stderr,
         stderrTail: stderr ? stderr.slice(-STDERR_TAIL_CHARS) : undefined,
         exitCode: child.exitCode,
         errorMessage,
@@ -145,7 +150,7 @@ export function runChildProcess(options: RunChildOptions): Promise<ChildResult> 
       stdout = appendCapped(stdout, chunk, MAX_CHILD_STDOUT_CHARS);
     });
     child.stderr?.on("data", (chunk: string) => {
-      stderr = appendCapped(stderr, chunk, MAX_CHILD_STDERR_CHARS);
+      stderr = appendTailCapped(stderr, chunk, MAX_CHILD_STDERR_CHARS);
     });
 
     child.on("error", (err: NodeJS.ErrnoException) => {

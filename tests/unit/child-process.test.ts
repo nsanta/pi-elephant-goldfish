@@ -24,6 +24,7 @@ describe("runChildProcess", () => {
     });
     expect(result.status).toBe("ok");
     expect(result.stdout).toBe("hello");
+    expect(result.stderr).toBe("warn");
     expect(result.stderrTail).toBe("warn");
     expect(result.exitCode).toBe(0);
   });
