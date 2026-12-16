@@ -170,6 +170,7 @@ extension works internally (diagrams, tool-by-tool): [docs/architecture.html](do
 
 ```sh
 npm install                          # dependencies (vitest, typescript)
+npm run typecheck                    # strict tsc --noEmit over extensions/, factory/bin/ and tests/
 npm test                             # unit + content-adjacent tests; integration skipped
 npm run check:content                # frontmatter + relative-link integrity
 EGM_E2E=1 npx vitest run tests/integration   # env-gated E2E against the real pi CLI (uses model quota)

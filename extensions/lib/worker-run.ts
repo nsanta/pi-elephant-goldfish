@@ -13,12 +13,16 @@ import {
   MAX_CHILD_STDOUT_CHARS,
   appendCapped,
 } from "./child-stream.ts";
+import { PACKAGE_ROOT } from "./paths.ts";
 
 const WORKER_TOOLS = "read,grep,find,ls,write,edit";
 const STDERR_TAIL_CHARS = 500;
 const KILL_ESCALATION_MS = 5_000;
 const DEFAULT_TIMEOUT_MS = 900_000;
 const DEFAULT_MAX_CONCURRENT = 3;
+/** Guard extension loaded into each worker; confines write/edit to the target root. */
+const GUARD_EXTENSION_PATH = path.join(PACKAGE_ROOT, "extensions", "lib", "bootstrap-guard.ts");
+const GUARD_ROOT_FLAG = "--egm-bootstrap-root";
 
 /** Same guidance string as the goldfish runner: a same-context fallback is not a Goldfish. */
 export const PI_UNAVAILABLE_GUIDANCE =
@@ -112,11 +116,25 @@ export function runWorkerChild(
     let stdout = "";
     let stderr = "";
 
-    const child = spawn(piBinary, ["--print", "--no-session", "--tools", toolsFlag, prompt], {
-      cwd: workspaceRoot,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
+    const child = spawn(
+      piBinary,
+      [
+        "--print",
+        "--no-session",
+        "--tools",
+        toolsFlag,
+        "-e",
+        GUARD_EXTENSION_PATH,
+        GUARD_ROOT_FLAG,
+        path.resolve(workspaceRoot),
+        prompt,
+      ],
+      {
+        cwd: workspaceRoot,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+      },
+    );
 
     const finish = (status: WorkerStatus, errorMessage?: string) => {
       if (settled) return;

@@ -13,7 +13,7 @@ with `factory/bin/job models` or `/factory models`, never by hand.
 - `pi-elephant-goldfish`, an npm `pi-package` for the Pi coding agent that ports Google's Elephant-Goldfish Model: the user's session (the Elephant) drafts a design document, and fresh zero-context `pi --print` children (Goldfish) judge it. For Pi users who want design reviews inside the agent.
 - What it ships: one extension (`extensions/egm-core.ts` for `egm_ask` and `/egm-version`; `extensions/lib/` for `egm_goldfish`, `egm_bootstrap`, `egm_state` and the seven `/egm-*` commands), seven skills (`skills/egm-*/SKILL.md`), reviewer personas (`agents/*.md`) and document standards (`resources/document_standards/`).
 - No user interface: a library/agent tool. Its only screen is `egm_ask`, a SelectList that is pi's own `@earendil-works/pi-tui` component. Intake never rates a change `ui`.
-- No build step: pi loads the `.ts` sources directly. The checks are `factory/checks.sh` (`npm ci`, `npm test`, `npm run check:content`).
+- No build step: pi loads the `.ts` sources directly. The checks are `factory/checks.sh` (`npm ci`, `npm run typecheck`, `npm test`, `npm run check:content`).
 - Out of bounds for a job: hand edits to vendored content (see Design review), a new runtime dependency, npm-publish changes (`package.json` `files`, `version`, `CHANGELOG.md`) that the issue didn't ask for, and rewriting `artifacts/_template.html` or an existing `artifacts/*.html`.
 - `factory/bin/`, `factory/dashboard/`, `factory/VERSION` are the factory's own files: a job leaves them alone.
 
@@ -41,7 +41,7 @@ Nothing here does auth, network, payments or webhooks: model access and credenti
 - Timeouts and concurrency are env knobs with documented defaults (README, Configuration): `EGM_GOLDFISH_TIMEOUT_MS`, `EGM_GOLDFISH_MAX_CONCURRENT`, `EGM_BOOTSTRAP_TIMEOUT_MS`, `EGM_BOOTSTRAP_MAX_CONCURRENT`. Changing a default is a behavior change: the spec updates the README table and `CHANGELOG.md`.
 - Docs: `docs/` is Markdown by default (OKF v0.3). The existing OKF-HTML documents are per-document exceptions, and OKF-HTML is an export target, not a storage format for new docs. A new concept records provenance (`generated.by`, `generated.at`); no `stale_after` without a known review cycle.
 - Release: `EGM_VERSION` in `extensions/egm-core.ts` equals `package.json` `version` (unit-tested); `CHANGELOG.md` follows Keep a Changelog.
-- Done: `bash factory/checks.sh` is green (`npm ci`, `npm test`, `npm run check:content`; `tests/integration` is env-gated and never part of the gate). A change to the extension runtime (spawning, artifacts, state, tools) adds or updates an evidence row in `TESTING.md` and says whether `EGM_E2E=1 npx vitest run tests/integration` was run; interactive TUI flows are checked against the lists in `skills/*/TEST.md`.
+- Done: `bash factory/checks.sh` is green (`npm ci`, `npm run typecheck`, `npm test`, `npm run check:content`; `tests/integration` is env-gated and never part of the gate). A change to the extension runtime (spawning, artifacts, state, tools) adds or updates an evidence row in `TESTING.md` and says whether `EGM_E2E=1 npx vitest run tests/integration` was run; interactive TUI flows are checked against the lists in `skills/*/TEST.md`.
 
 ## Always escalate when
 
