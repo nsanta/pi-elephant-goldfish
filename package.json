@@ -9,6 +9,9 @@
     "url": "git+https://github.com/nsanta/pi-elephant-goldfish.git"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "files": [
     "extensions",
     "skills",
@@ -23,6 +26,7 @@
   "scripts": {
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
+    "typecheck": "tsc --noEmit",
     "check:content": "node scripts/check-content.mjs"
   },
   "devDependencies": {

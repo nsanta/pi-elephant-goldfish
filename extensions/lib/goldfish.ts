@@ -20,6 +20,11 @@ import {
   nextAvailableReportPath,
   resolveArtifactPath,
 } from "./artifact-dir.ts";
+import {
+  MAX_CHILD_STDERR_CHARS,
+  MAX_CHILD_STDOUT_CHARS,
+  appendCapped,
+} from "./child-stream.ts";
 import { resolvePersona, resolveStandard, type ResolvedResource } from "./paths.ts";
 
 const CHILD_TOOLS = "read,grep,find,ls";
@@ -185,11 +190,13 @@ function runGoldfishChild(
       killChildEscalating(child);
     }, timeoutMs);
 
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout = appendCapped(stdout, chunk, MAX_CHILD_STDOUT_CHARS);
     });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderr = appendCapped(stderr, chunk, MAX_CHILD_STDERR_CHARS);
     });
 
     child.on("error", (err: NodeJS.ErrnoException) => {

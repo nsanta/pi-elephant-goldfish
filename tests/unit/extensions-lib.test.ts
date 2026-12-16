@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
-import { hostResolved } from "../helpers/host";
+import { hostResolved } from "../helpers/host.ts";
 
 import {
   askOptionsProblem,

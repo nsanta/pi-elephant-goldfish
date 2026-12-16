@@ -121,7 +121,7 @@ function rpcCommand(
 
 function findResponse(records: RpcRecord[]): RpcRecord {
   const response = records.find((r) => r["type"] === "response" && r["command"] === "prompt");
-  expect(response, "no prompt response record received").toBeTruthy();
+  if (!response) throw new Error("no prompt response record received");
   return response;
 }
 

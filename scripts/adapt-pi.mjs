@@ -8,7 +8,7 @@
  * upstream drift is detected instead of silently shipping un-adapted content.
  *
  * Substitutions:
- *   1. Harness header  -> point Pi users at docs/pi.md + artifact-layout contract
+ *   1. Harness header  -> point Pi users at docs/pi.html + artifact-layout contract
  *   2. Delegation block -> egm_goldfish / egm_ask contract (skills that spawn)
  *   3. ask_question     -> egm_ask (gate tool name)
  *   4. Plugin-root paths (agents/, resources/) -> skill-relative ../../ paths
@@ -46,7 +46,7 @@ const FLAT_ESCAPE_HATCH =
 
 function piHeader(file) {
   const pointer =
-    "When running in Pi, first read the Pi harness guide at `../../docs/pi.md` before using this skill.";
+    "When running in Pi, first read the Pi harness guide at `../../docs/pi.html` before using this skill.";
   if (file.includes("bootstrap")) {
     return (
       `${pointer} EGM uses a structured artifact layout by default: the ` +

@@ -3,11 +3,16 @@
  *
  * Mirrors the goldfish.ts reviewer runner, but spawns `pi --print` children
  * with write/edit tools so bootstrap workers can generate and correct contract
- * files. Self-contained by design: goldfish.ts is not modified.
+ * files. Output capture is bounded by the shared child-stream helpers.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import path from "node:path";
+import {
+  MAX_CHILD_STDERR_CHARS,
+  MAX_CHILD_STDOUT_CHARS,
+  appendCapped,
+} from "./child-stream.ts";
 
 const WORKER_TOOLS = "read,grep,find,ls,write,edit";
 const STDERR_TAIL_CHARS = 500;
@@ -92,13 +97,22 @@ export function runWorkerChild(
   signal: AbortSignal | undefined,
   toolsFlag: string = WORKER_TOOLS,
 ): Promise<WorkerChildResult> {
+  const piBinary = findPiBinary();
+  if (!piBinary) {
+    return Promise.resolve({
+      status: "error",
+      stdout: "",
+      exitCode: null,
+      errorMessage: PI_UNAVAILABLE_GUIDANCE,
+    });
+  }
   return new Promise((resolve) => {
     let settled = false;
     let timedOut = false;
     let stdout = "";
     let stderr = "";
 
-    const child = spawn("pi", ["--print", "--no-session", "--tools", toolsFlag, prompt], {
+    const child = spawn(piBinary, ["--print", "--no-session", "--tools", toolsFlag, prompt], {
       cwd: workspaceRoot,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -126,11 +140,13 @@ export function runWorkerChild(
       killChildEscalating(child);
     }, timeoutMs);
 
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout = appendCapped(stdout, chunk, MAX_CHILD_STDOUT_CHARS);
     });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderr = appendCapped(stderr, chunk, MAX_CHILD_STDERR_CHARS);
     });
 
     child.on("error", (err: NodeJS.ErrnoException) => {

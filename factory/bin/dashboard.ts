@@ -14,7 +14,7 @@
 // Run by Node directly (type stripping); `dashboard` beside this file is the launcher.
 
 import { createServer } from "node:http";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -84,14 +84,36 @@ function notFound(res: import("node:http").ServerResponse, what: string): void {
   res.end(`no ${what} here\n`);
 }
 
+/** Only serve requests addressed to the loopback host this server binds. */
+function allowedHost(header: string | undefined): boolean {
+  const host = (header ?? "").trim().toLowerCase();
+  if (!host) return false;
+  const name = host.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+  return name === "127.0.0.1" || name === "localhost" || name === "::1";
+}
+
+/** Resolve `target` to a real file inside factory/, refusing symlinks that escape it. */
+function confinedFile(target: string): string | null {
+  try {
+    const root = realpathSync(FACTORY);
+    const real = realpathSync(target);
+    const rel = relative(root, real);
+    if (!rel || rel.startsWith("..") || resolve(root, rel) !== real) return null;
+    return statSync(real).isFile() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A file's bytes, with its type; the method's HEAD leaves the body out. */
 function sendFile(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, target: string): void {
-  if (!existsSync(target) || !statSync(target).isFile()) {
+  const file = confinedFile(target);
+  if (file === null) {
     notFound(res, "such file");
     return;
   }
-  const body = readFileSync(target);
-  res.writeHead(200, { "Content-Type": TYPES[extname(target)] ?? "application/octet-stream", "Content-Length": body.length });
+  const body = readFileSync(file);
+  res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Content-Length": body.length, "X-Content-Type-Options": "nosniff" });
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
@@ -101,17 +123,23 @@ function serve(req: import("node:http").IncomingMessage, res: import("node:http"
     res.end();
     return;
   }
+  if (!allowedHost(req.headers.host)) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("forbidden host\n");
+    return;
+  }
   let pathname: string;
   try {
     pathname = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
   } catch {
     return notFound(res, "such path");
   }
+  if (pathname.includes("\0")) return notFound(res, "such path");
   // The three listings the page reads, in place of the indexes it scraped.
   if (pathname === "/jobs/") return json(res, { jobs: jobIds() });
   if (pathname === "/jobs/_runs/") return json(res, { runs: runSummaries() });
-  const job = /^\/jobs\/([^/]+)\/$/.exec(pathname);
-  if (job && !job[1].startsWith("..")) {
+  const job = /^\/jobs\/([0-9a-z][0-9a-z-]*)\/$/.exec(pathname);
+  if (job) {
     const dir = join(JOBS, job[1]);
     if (!existsSync(dir)) return notFound(res, "such job");
     return json(res, { files: markdownFiles(dir) });

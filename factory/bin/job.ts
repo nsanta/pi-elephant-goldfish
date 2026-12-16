@@ -53,6 +53,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fnmatch, splitlines } from "./lib/text.ts";
 
 const REPO = resolvePath(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FACTORY = join(REPO, "factory");
@@ -136,11 +137,6 @@ const PROSE_TAGS = new Set(["p", "h2", "h3", "ul", "ol", "li", "a", "code", "str
   "div", "span", "table", "thead", "tbody", "tr", "td", "th", "small", "sup", "sub", "blockquote"]);
 
 // ---- Python's string helpers, ported ---------------------------------------
-
-/** str.splitlines(): \n, \r, \r\n, \v, \f, \x1c-\x1e, \x85, \u2028, \u2029. */
-function splitlines(text: string): string[] {
-  return text.split(/\r\n|\n|\r|\v|\f|\x1c|\x1d|\x1e|\x85|\u2028|\u2029/);
-}
 
 /** repr() of a string as Python prints it in a message: single quotes, double quotes when it holds `'` and no `"`. */
 function repr(value: unknown): string {
@@ -1616,40 +1612,6 @@ const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-loc
 const BINARY_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "ico", "pdf", "woff", "woff2", "ttf", "otf", "eot",
   "zip", "gz", "tgz", "tar", "mp4", "mov", "webm"]);
 const unreadable = (path: string) => LOCKFILES.has(basename(path)) || BINARY_EXTENSIONS.has(extname(path).slice(1).toLowerCase());
-
-/** Python's fnmatch.fnmatch: `*` matches anything including `/`, `?` one character, `[seq]`/`[!seq]` classes
- * (`]` is a member right after `[` or `[!`; an unclosed `[` is a literal). No pattern can throw: a class the
- * regex engine rejects, an out-of-order range such as `[z-a]`, matches nothing. Both scripts carry this same
- * text until they share a module (tests/factory.test.mjs checks). */
-function fnmatch(path: string, pattern: string): boolean {
-  let re = "";
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (c === "*") re += ".*";
-    else if (c === "?") re += ".";
-    else if (c !== "[") re += c.replace(/([.+^${}()|[\]\\])/g, "\\$1");
-    else {
-      // The class ends at the next `]`, past a leading `!` and a `]` in first place; unclosed, `[` is a literal.
-      let j = i + 1;
-      if (pattern[j] === "!") j++;
-      if (pattern[j] === "]") j++;
-      j = pattern.indexOf("]", j);
-      if (j < 0) { re += "\\["; continue; }
-      // Inside a class only the `-` between two members, neither a `-`, is more than a member: a range.
-      const body = pattern.slice(i + 1, j);
-      const first = body.startsWith("!") ? 1 : 0;
-      let set = first ? "^" : "";
-      for (let k = first; k < body.length; k++) {
-        const m = body[k];
-        set += m === "-" && k > first && k < body.length - 1 && body[k - 1] !== "-" && body[k + 1] !== "-"
-          ? "-" : m.replace(/[\\^[\]\-]/g, "\\$&");
-      }
-      re += `[${set}]`;
-      i = j;
-    }
-  }
-  try { return new RegExp(`^${re}$`).test(path); } catch { return false; }
-}
 
 /** `egm.lens_exclude` as the globs a changed path is matched against, relative to the worktree root, as
  * `protected_paths` are (fnmatch, so `*` also crosses `/`). An item that isn't a string is skipped, a

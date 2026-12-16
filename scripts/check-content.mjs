@@ -162,7 +162,7 @@ const LINK_RE = /\[([^\]]+)\]\(([^)]+)\)/g;
 // no longer holds.
 const ALLOWED_MISSING_TARGETS = new Set([
   // WHY: resources/README.md links the upstream documentation index. This port
-  // intentionally ships docs/pi.md only (see UPSTREAM.md), so docs/index.md has
+  // intentionally ships docs/pi.html only (see UPSTREAM.md), so docs/index.md has
   // no equivalent here.
   // REMOVE WHEN: a docs index is vendored or written under docs/, making the
   // link resolve.
