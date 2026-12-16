@@ -14,7 +14,7 @@
  * suite's authorized edit surfaces, so they cannot be imported here. They are
  * exercised indirectly by the env-gated integration suite instead.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { hostResolved } from "../helpers/host";
 
 import {
+  askOptionsProblem,
   formatAskOption,
   normalizeAskOptions,
   stripRecommendedMarker,
@@ -135,6 +136,20 @@ describe("formatAskOption", () => {
   });
 });
 
+describe("askOptionsProblem", () => {
+  it("returns null when two or more usable options remain", () => {
+    expect(askOptionsProblem([{ title: "A" }, { title: "B" }])).toBeNull();
+  });
+
+  it("flags an empty or single-option gate after normalization", () => {
+    expect(askOptionsProblem([])).toMatch(/at least 2 non-empty options/);
+    expect(askOptionsProblem([{ title: "A" }])).toMatch(/at least 2 non-empty options/);
+    expect(askOptionsProblem(normalizeAskOptions(["(Recommended)", { title: "Only" }]))).toMatch(
+      /at least 2 non-empty options/,
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // paths.ts — persona / standard resolution
 // ---------------------------------------------------------------------------
@@ -196,6 +211,31 @@ describe("resolvePersona", () => {
     expect(() => resolvePersona("not_a_persona")).toThrow(/Unknown persona/);
     expect(() => resolvePersona("not_a_persona")).toThrow(/zoom_out/);
   });
+
+  it("rejects relative traversal and absolute paths outside workspace/package roots", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-persona-ws-"));
+    try {
+      expect(() => resolvePersona("../../etc/passwd", ws)).toThrow(/escapes the workspace/);
+      expect(() => resolvePersona("/etc/passwd", ws)).toThrow(/escapes the workspace/);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a directory or a symlink escaping the workspace", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-persona-ws-"));
+    const outside = mkdtempSync(path.join(os.tmpdir(), "egm-persona-out-"));
+    try {
+      mkdirSync(path.join(ws, "dir"));
+      expect(() => resolvePersona("dir/", ws)).toThrow(/not a regular file/);
+      writeFileSync(path.join(outside, "steal.md"), "# x\n");
+      symlinkSync(path.join(outside, "steal.md"), path.join(ws, "link.md"));
+      expect(() => resolvePersona("./link.md", ws)).toThrow(/escapes the workspace/);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("resolveStandard", () => {
@@ -239,6 +279,16 @@ describe("resolveStandard", () => {
   it("rejects unknown shortnames instructively", () => {
     expect(() => resolveStandard("no-such-standard")).toThrow(/Unknown standard/);
     expect(() => resolveStandard("no-such-standard")).toThrow(/heilmeier-standard/);
+  });
+
+  it("rejects a path escaping the workspace", () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "egm-standard-ws-"));
+    try {
+      expect(() => resolveStandard("../../etc/passwd", ws)).toThrow(/escapes the workspace/);
+      expect(() => resolveStandard("/etc/passwd", ws)).toThrow(/escapes the workspace/);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
   });
 });
 
@@ -312,6 +362,38 @@ describe("resolveArtifactDir", () => {
       expect(resolveArtifactDir(ws)).toBe(ws);
     } finally {
       rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a marker value that escapes the workspace", () => {
+    const outer = mkdtempSync(path.join(os.tmpdir(), "egm-art-outer-"));
+    const ws = path.join(outer, "ws");
+    mkdirSync(ws);
+    delete process.env.EGM_ARTIFACT_DIR;
+    try {
+      writeFileSync(path.join(ws, "AGENTS.md"), "EGM artifact directory: ../escaped\n");
+      expect(() => resolveArtifactDir(ws)).toThrow(/must stay inside the workspace/);
+      expect(existsSync(path.join(outer, "escaped"))).toBe(false);
+      writeFileSync(path.join(ws, "AGENTS.md"), "EGM artifact directory: /etc\n");
+      expect(() => resolveArtifactDir(ws)).toThrow(/must stay inside the workspace/);
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a workspace symlink that points outside the workspace", () => {
+    const outer = mkdtempSync(path.join(os.tmpdir(), "egm-art-outer-"));
+    const ws = path.join(outer, "ws");
+    const outside = path.join(outer, "outside");
+    mkdirSync(ws);
+    mkdirSync(outside);
+    delete process.env.EGM_ARTIFACT_DIR;
+    try {
+      symlinkSync(outside, path.join(ws, "reports"));
+      writeFileSync(path.join(ws, "AGENTS.md"), "EGM artifact directory: reports\n");
+      expect(() => resolveArtifactDir(ws)).toThrow(/must stay inside the workspace/);
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
     }
   });
 });
@@ -432,6 +514,20 @@ describe("resolveArtifactPath (structured layout)", () => {
     try {
       expect(resolveArtifactPath(ws, { name: "concepts_brief.md" })).toBe(
         path.resolve(ws, "egm", "design", "concepts_brief.md"),
+      );
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects '.' and '..' artifact names instead of escaping the artifact directory", () => {
+    const ws = makeWorkspace();
+    try {
+      expect(() => resolveArtifactPath(ws, { name: "..", slug: "s" })).toThrow(
+        /Invalid artifact file name/,
+      );
+      expect(() => resolveArtifactPath(ws, { name: ".", slug: "s" })).toThrow(
+        /Invalid artifact file name/,
       );
     } finally {
       rmSync(ws, { recursive: true, force: true });
@@ -659,6 +755,20 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
       }
     });
 
+    it("rejects absolute paths and '..' segments in subtree_index.path", () => {
+      for (const badPath of ["/etc/passwd", "../escape", "a/../../b", "C:\\Windows"]) {
+        const result = bootstrap.validateSubtreeIndex({
+          subtree_index: [{ path: badPath, summary: "x" }],
+        });
+        expect(result.ok, badPath).toBe(false);
+        expect(result.errors[0], badPath).toMatch(/must be relative to the target root/);
+      }
+      expect(bootstrap.isSafeRelativePath("src/core")).toBe(true);
+      expect(bootstrap.isSafeRelativePath("./src")).toBe(true);
+      expect(bootstrap.isSafeRelativePath("..")).toBe(false);
+      expect(bootstrap.isSafeRelativePath("/abs")).toBe(false);
+    });
+
     it("rejects entries with wrong field types (nothing coerced)", () => {
       const result = bootstrap.validateSubtreeIndex({
         subtree_index: [
@@ -852,6 +962,18 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
       expect(violations.join("\n")).toMatch(/broken relative link "\.\/does-not-exist\.md"/);
     });
 
+    it("reports a relative link that escapes the target tree", () => {
+      const file = path.join(root, "src", "core", "README.md");
+      const original = readFileSync(file, "utf8");
+      try {
+        writeFileSync(file, peanutReadme("../../../outside.md"));
+        const violations = bootstrap.verifyContractFiles([file], root, discovered, "npm test");
+        expect(violations.join("\n")).toMatch(/escapes the target tree/);
+      } finally {
+        writeFileSync(file, original);
+      }
+    });
+
     it("reports a peanut contract with a missing required section", () => {
       const file = path.join(root, "src", "core", "README.md");
       const original = readFileSync(file, "utf8");
@@ -902,5 +1024,19 @@ describe.skipIf(!hostResolved)("bootstrap.ts pure functions (host-gated)", () =>
       );
       expect(violations).toEqual([]);
     });
+  });
+});
+
+describe.skipIf(!hostResolved)("state.ts payload validation (host-gated)", () => {
+  it("accepts a compact plain object and rejects non-objects and oversized values", async () => {
+    const state = await import("../../extensions/lib/state.ts");
+    expect(state.validateStateValue({ stage: "review", round: 2 }).ok).toBe(true);
+    expect(state.validateStateValue([]).ok).toBe(false);
+    expect(state.validateStateValue("scalar").ok).toBe(false);
+    expect(state.validateStateValue(null).ok).toBe(false);
+    const huge = { body: "x".repeat(state.MAX_STATE_BYTES + 1) };
+    const result = state.validateStateValue(huge);
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/bytes; the limit is/);
   });
 });

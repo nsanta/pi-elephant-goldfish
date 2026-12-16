@@ -15,9 +15,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, writeFile as writeFileAsync } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { PACKAGE_ROOT } from "./paths.ts";
-import { resolveArtifactPath } from "./artifact-dir.ts";
+import { nextAvailableReportPath, resolveArtifactPath } from "./artifact-dir.ts";
 import {
   PI_UNAVAILABLE_GUIDANCE,
   findPiBinary,
@@ -316,11 +317,26 @@ export function extractJson(text: string): unknown | undefined {
   return undefined;
 }
 
+/** True when `target` is lexically inside `root` (or equal to it). */
+function isWithin(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/** True for a relative path with no root prefix, drive letter, null byte, or `..` segment. */
+export function isSafeRelativePath(raw: string): boolean {
+  const candidate = raw.trim();
+  if (!candidate || candidate.includes("\0")) return false;
+  if (path.isAbsolute(candidate) || /^[A-Za-z]:[\\/]/.test(candidate)) return false;
+  return candidate.split(/[\\/]+/).every((segment) => segment !== "..");
+}
+
 /**
  * Validate a parsed worker return against the vendored schema semantics:
  * object with a `subtree_index` array; each item requires `path` and
  * `summary` strings; optional `interface`/`invariants`/`side_effects` string
- * arrays. Nothing is coerced; wrong types are rejected.
+ * arrays. Nothing is coerced; wrong types are rejected, and paths must stay
+ * relative to the target root (no absolute paths, no `..` segments).
  */
 export function validateSubtreeIndex(parsed: unknown): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
@@ -337,7 +353,11 @@ export function validateSubtreeIndex(parsed: unknown): { ok: boolean; errors: st
       return;
     }
     const entry = item as Record<string, unknown>;
-    if (typeof entry.path !== "string") errors.push(`subtree_index[${i}].path must be a string`);
+    if (typeof entry.path !== "string") {
+      errors.push(`subtree_index[${i}].path must be a string`);
+    } else if (!isSafeRelativePath(entry.path)) {
+      errors.push(`subtree_index[${i}].path must be relative to the target root (no absolute path or '..')`);
+    }
     if (typeof entry.summary !== "string")
       errors.push(`subtree_index[${i}].summary must be a string`);
     for (const key of ["interface", "invariants", "side_effects"] as const) {
@@ -368,14 +388,19 @@ interface SubtreeEntry {
 
 const PLACEHOLDER_SUMMARY = "(Documentation failed / Subagent execution timeout)";
 
-function normalizeRelPath(raw: string, targetRoot: string): string {
-  let candidate = raw.trim();
+function normalizeRelPath(raw: string, targetRoot: string): string | null {
+  let candidate = raw.trim().replace(/\\/g, "/");
+  const resolvedRoot = path.resolve(targetRoot);
   if (path.isAbsolute(candidate)) {
     const resolved = path.resolve(candidate);
-    return path.relative(targetRoot, resolved).split(path.sep).join("/");
+    if (!isWithin(resolvedRoot, resolved)) return null;
+    candidate = path.relative(resolvedRoot, resolved).split(path.sep).join("/");
+  } else {
+    candidate = candidate.replace(/^\.\//, "").replace(/\/+$/, "");
   }
-  candidate = candidate.replace(/^\.\//, "").replace(/\/+$/, "");
-  return candidate;
+  if (!isSafeRelativePath(candidate)) return null;
+  if (!isWithin(resolvedRoot, path.resolve(resolvedRoot, candidate))) return null;
+  return candidate === "." ? "" : candidate;
 }
 
 function parentOf(relPath: string): string {
@@ -472,9 +497,14 @@ export function verifyContractFiles(
   verificationCommand: string,
 ): string[] {
   const violations: string[] = [];
+  const resolvedRoot = path.resolve(targetRoot);
   for (const file of contractFiles) {
-    const dirRel = path.relative(targetRoot, path.dirname(file)).split(path.sep).join("/");
     const relName = path.relative(targetRoot, file).split(path.sep).join("/");
+    if (!isWithin(resolvedRoot, path.resolve(file))) {
+      violations.push(`${relName}: contract file escapes the target root`);
+      continue;
+    }
+    const dirRel = path.relative(targetRoot, path.dirname(file)).split(path.sep).join("/");
     let content: string;
     try {
       content = readFileSync(file, "utf8");
@@ -537,7 +567,18 @@ export function verifyContractFiles(
       }
       const withoutFragment = target.split("#")[0];
       if (!withoutFragment) continue;
-      const resolved = path.resolve(path.dirname(file), decodeURIComponent(withoutFragment));
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(withoutFragment);
+      } catch {
+        violations.push(`${relName}: malformed relative link "${target}"`);
+        continue;
+      }
+      const resolved = path.resolve(path.dirname(file), decoded);
+      if (!isWithin(resolvedRoot, path.resolve(resolved))) {
+        violations.push(`${relName}: relative link "${target}" escapes the target tree`);
+        continue;
+      }
       let exists = false;
       try {
         exists = statSync(resolved).isFile() || statSync(resolved).isDirectory();
@@ -846,8 +887,9 @@ export function registerBootstrapTool(pi: ExtensionAPI): void {
 
       // Artifact report (artifact-first: result carries path + summary only).
       // Structured layout files it under <artifact-dir>/egm/bootstrap/; flat
-      // mode keeps the legacy <artifact-dir>/bootstrap_report.md.
-      const reportPath = resolveArtifactPath(workspaceRoot, {
+      // mode keeps the legacy <artifact-dir>/bootstrap_report.md. Unique naming
+      // and the mutation queue keep repeated/parallel runs from clobbering one.
+      const reportTarget = resolveArtifactPath(workspaceRoot, {
         name: "bootstrap_report.md",
         kind: "bootstrap",
       });
@@ -894,7 +936,14 @@ export function registerBootstrapTool(pi: ExtensionAPI): void {
         for (const violation of violations) reportLines.push(`- ${violation}`);
       }
       reportLines.push("");
-      await writeFileAsync(reportPath, reportLines.join("\n"), "utf8");
+      const reportPath = await withFileMutationQueue(reportTarget, async () => {
+        const unique = nextAvailableReportPath(
+          path.dirname(reportTarget),
+          path.basename(reportTarget),
+        );
+        await writeFileAsync(unique, reportLines.join("\n"), "utf8");
+        return unique;
+      });
 
       const contentLines = [
         `Bootstrap complete: ${contractFiles.length} contract files written/corrected in ${contractDirs.size} directories; verification: ${violations.length} violations (report: ${reportPath})`,
@@ -925,6 +974,7 @@ function buildEntries(parsed: unknown, targetRoot: string): SubtreeEntry[] {
   const index = (parsed as { subtree_index?: unknown[] }).subtree_index ?? [];
   for (const raw of index as Record<string, unknown>[]) {
     const rel = normalizeRelPath(String(raw.path), targetRoot);
+    if (rel === null) continue;
     const strings = (value: unknown): string[] =>
       Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
     out.push({

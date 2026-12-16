@@ -62,6 +62,8 @@ const CONFIG = JSON.parse(readFileSync(join(FACTORY, "config.json"), "utf8"));
 const LABELS = CONFIG.labels;
 const BASE = CONFIG.base_branch;
 const MARKER = "<!-- factory -->";
+/** Job folder names: the slugified ids `job create` writes (`004-dark-mode`). */
+const JOB_ID = /^[0-9a-z][0-9a-z-]*$/;
 
 type Job = Record<string, any>;
 type Row = string | number;
@@ -290,6 +292,7 @@ function acquire(jobId: string, lockPath: string): void {
 
 function load(jobId: string): Job {
   /** Read a job, holding its lock until this process exits. */
+  if (!JOB_ID.test(jobId)) die(`invalid job id ${repr(jobId)}`);
   const path = join(jobDir(jobId), "job.json");
   if (!existsSync(path)) die(`no job ${jobId}`);
   const lockPath = join(jobDir(jobId), ".lock");
@@ -297,7 +300,16 @@ function load(jobId: string): Job {
     acquire(jobId, lockPath);
     held.set(jobId, lockPath);
   }
-  return JSON.parse(readFileSync(path, "utf8"));
+  let job: Job;
+  try {
+    job = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    die(`${jobId}/job.json isn't valid JSON`);
+  }
+  if (job === null || typeof job !== "object" || Array.isArray(job) || job.id !== jobId) {
+    die(`${jobId}/job.json has an invalid id`);
+  }
+  return job;
 }
 
 function save(job: Job): void {
@@ -309,7 +321,7 @@ function save(job: Job): void {
 
 function allJobs(): Job[] {
   if (!existsSync(JOBS)) return [];
-  return readdirSync(JOBS).sort().filter((name) => existsSync(join(JOBS, name, "job.json"))).map((name) => load(name));
+  return readdirSync(JOBS).sort().filter((name) => JOB_ID.test(name) && existsSync(join(JOBS, name, "job.json"))).map((name) => load(name));
 }
 
 /** Jobs holding a concurrency slot: every job not finished or waiting. */
@@ -849,6 +861,20 @@ function liveProblems(available: string[]): string[] {
   return problems;
 }
 
+/** Parse a JSONL session file line by line, skipping malformed lines. */
+function readJsonLines(path: string): any[] {
+  const out: any[] = [];
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    if (!line) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch {
+      // A truncated or malformed session line must not crash cost accounting.
+    }
+  }
+  return out;
+}
+
 /** Dollars and tokens of every pi child session whose first message names this job's folder.
  *
  * pi-subagents stores each child under its launching session's folder as
@@ -877,7 +903,7 @@ function costUsd(job: Job): [number, Record<string, number>, number, TokenCount]
   // Sorted by path, so the earliest run is read first when a resumed child's copied
   // history shares entry ids with the original (Python walked the directory in its own order).
   for (const rel of globSync("*/**/run-*/session.jsonl", { cwd: root }).sort()) {
-    const entries = readFileSync(join(root, rel), "utf8").split("\n").filter((l) => l).map((l) => JSON.parse(l));
+    const entries = readJsonLines(join(root, rel));
     const firstUser = entries.find((e) => e.type === "message" && (e.message ?? {}).role === "user");
     const first = firstUser ? promptText(firstUser) : "";
     if (!firstUser || !first.includes(needle)) continue;
@@ -920,7 +946,7 @@ function orchestratorTokens(job: Job, root: string, entries: Map<string, Tokens>
   for (const name of readdirSync(root).sort()) {
     const path = join(root, name);
     if (!name.endsWith(".jsonl") || !statSync(path).isFile()) continue;
-    const parsed = readFileSync(path, "utf8").split("\n").filter((l) => l).map((l) => JSON.parse(l));
+    const parsed = readJsonLines(path);
     const firstUser = parsed.find((e) => e.type === "message" && (e.message ?? {}).role === "user");
     if (!firstUser || !promptText(firstUser).includes(ORCHESTRATOR_NEEDLE)) continue;
     for (const e of parsed) {
@@ -1719,6 +1745,13 @@ function egmPlan(job: Job, kind: string): Record<string, any> {
  * and still count as a pass. */
 function egmImport(job: Job, kind: string, src: string): void {
   require_(existsSync(src), `${src} doesn't exist`);
+  let srcIsFile = false;
+  try {
+    srcIsFile = statSync(src).isFile();
+  } catch {
+    // Unreadable or broken symlink: rejected below.
+  }
+  require_(srcIsFile, `${src} isn't a regular file`);
   const text = readFileSync(src, "utf8");
   const parsed = parseReport(text);
   const goldfish = parsed ? `GOLDFISH: ${tallyLine(parsed.tally)}` : "GOLDFISH: unparsed";

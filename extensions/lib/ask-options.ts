@@ -67,6 +67,19 @@ export function normalizeAskOptions(raw: readonly RawAskOption[]): AskOption[] {
   return options;
 }
 
+/**
+ * Return an error message when fewer than two usable options remain after
+ * normalization, otherwise null. The egm_ask schema requires 2-8 raw options,
+ * but marker stripping and empty titles can shrink the list; a single-select
+ * gate cannot render fewer than two choices.
+ */
+export function askOptionsProblem(options: readonly AskOption[]): string | null {
+  if (options.length < 2) {
+    return "at least 2 non-empty options are required after normalization";
+  }
+  return null;
+}
+
 /** Render an option for plain-text surfaces ("title" or "title — description"). */
 export function formatAskOption(option: AskOption): string {
   return option.description ? `${option.title} — ${option.description}` : option.title;
