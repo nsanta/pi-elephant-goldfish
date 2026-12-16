@@ -6,7 +6,11 @@ export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** html.escape(s, quote=True). */
 export function esc(value: unknown): string {
-  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
     .replace(/'/g, "&#x27;");
 }
 
@@ -21,5 +25,7 @@ export function elapsed(job: Job): string {
   const start = new Date(job.started);
   const end = job.ended ? new Date(job.ended) : new Date();
   const minutes = Math.floor((end.getTime() - start.getTime()) / 60000);
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m` : `${minutes}m`;
+  return minutes >= 60
+    ? `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m`
+    : `${minutes}m`;
 }

@@ -31,11 +31,7 @@ import {
   nextAvailableReportPath,
   resolveArtifactPath,
 } from "./artifact-dir.ts";
-import {
-  PI_UNAVAILABLE_GUIDANCE,
-  findPiBinary,
-  runChildProcess,
-} from "./child-process.ts";
+import { PI_UNAVAILABLE_GUIDANCE, findPiBinary, runChildProcess } from "./child-process.ts";
 import {
   buildAllFailedMessage,
   buildGoldfishReport,
@@ -68,7 +64,6 @@ import {
 import { buildReviewerArgv, elapsedSeconds, settleChild } from "./child-events.ts";
 
 const STDERR_TAIL_CHARS = 500;
-
 
 const GoldfishParams = Type.Object({
   reviewers: Type.Array(Type.String(), {
@@ -132,7 +127,7 @@ const GoldfishParams = Type.Object({
   slug: Type.Optional(
     Type.String({
       description:
-      "Feature slug for the structured artifact layout (kebab-cased; e.g. the design's short name). Structured mode (the default) writes the report to <artifact-dir>/egm/<slug>/; ignored in flat mode.",
+        "Feature slug for the structured artifact layout (kebab-cased; e.g. the design's short name). Structured mode (the default) writes the report to <artifact-dir>/egm/<slug>/; ignored in flat mode.",
     }),
   ),
   async: Type.Optional(
@@ -288,7 +283,14 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
         runReviewerBatch({
           plans: planned,
           run: (plan) =>
-            runGoldfishChild(piBinary, plan.prompt, toolArgs, workspaceRoot, timeoutMs, fanOutSignal),
+            runGoldfishChild(
+              piBinary,
+              plan.prompt,
+              toolArgs,
+              workspaceRoot,
+              timeoutMs,
+              fanOutSignal,
+            ),
           concurrency,
           backoffMs,
           wait: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
@@ -384,9 +386,7 @@ export function registerGoldfishTool(pi: ExtensionAPI): void {
           {
             type: "text",
             text:
-              params.async === true
-                ? `${resultText}\n${buildOneShotNotice(ctx.mode)}`
-                : resultText,
+              params.async === true ? `${resultText}\n${buildOneShotNotice(ctx.mode)}` : resultText,
           },
         ],
         details: {

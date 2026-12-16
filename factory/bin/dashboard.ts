@@ -54,7 +54,11 @@ function die(msg: string): never {
 
 function json(res: import("node:http").ServerResponse, body: unknown): void {
   const text = JSON.stringify(body);
-  res.writeHead(200, { "Content-Type": TYPES[".json"], "Content-Length": Buffer.byteLength(text), "Cache-Control": "no-store" });
+  res.writeHead(200, {
+    "Content-Type": TYPES[".json"],
+    "Content-Length": Buffer.byteLength(text),
+    "Cache-Control": "no-store",
+  });
   res.end(text);
 }
 
@@ -64,18 +68,29 @@ function notFound(res: import("node:http").ServerResponse, what: string): void {
 }
 
 /** A file's bytes, with its type; the method's HEAD leaves the body out. */
-function sendFile(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, target: string): void {
+function sendFile(
+  req: import("node:http").IncomingMessage,
+  res: import("node:http").ServerResponse,
+  target: string,
+): void {
   const file = confinedFile(FACTORY, target);
   if (file === null) {
     notFound(res, "such file");
     return;
   }
   const body = readFileSync(file);
-  res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Content-Length": body.length, "X-Content-Type-Options": "nosniff" });
+  res.writeHead(200, {
+    "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
+    "Content-Length": body.length,
+    "X-Content-Type-Options": "nosniff",
+  });
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
-function serve(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): void {
+function serve(
+  req: import("node:http").IncomingMessage,
+  res: import("node:http").ServerResponse,
+): void {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.writeHead(405, { Allow: "GET, HEAD" });
     res.end();
@@ -104,7 +119,13 @@ function serve(req: import("node:http").IncomingMessage, res: import("node:http"
   }
   // The bundle's entry at /, and as a fixed fallback for the app's own routes (/job/<id>, and
   // /runs/<id> when phase 2 adds it): the request path is never resolved into a file.
-  if (pathname === "/" || pathname === "/job" || pathname.startsWith("/job/") || pathname === "/runs" || pathname.startsWith("/runs/")) {
+  if (
+    pathname === "/" ||
+    pathname === "/job" ||
+    pathname.startsWith("/job/") ||
+    pathname === "/runs" ||
+    pathname.startsWith("/runs/")
+  ) {
     return sendFile(req, res, BUNDLE);
   }
   // The bundle's assets, at /assets/ as its index.html names them (root-relative on the site):

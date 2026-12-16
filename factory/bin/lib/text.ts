@@ -53,7 +53,11 @@ export function fnmatch(path: string, pattern: string): boolean {
       for (let k = first; k < body.length; k++) {
         const m = body[k];
         set +=
-          m === "-" && k > first && k < body.length - 1 && body[k - 1] !== "-" && body[k + 1] !== "-"
+          m === "-" &&
+          k > first &&
+          k < body.length - 1 &&
+          body[k - 1] !== "-" &&
+          body[k + 1] !== "-"
             ? "-"
             : m.replace(/[\\^[\]-]/g, "\\$&");
       }

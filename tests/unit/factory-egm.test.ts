@@ -67,8 +67,12 @@ describe("egmConfig / egmAnyOn", () => {
     expect(egmAnyOn({})).toBe(false);
     expect(egmAnyOn({ egm: { spec: { enabled: false } } })).toBe(false);
     expect(egmAnyOn({ egm: { spec: { enabled: true } } })).toBe(true);
-    expect(egmAnyOn({ egm: { spec: { enabled: false }, code_review: { high: ["style"] } } })).toBe(true);
-    expect(egmAnyOn({ egm: { spec: { enabled: false }, drift: { after_merge: true } } })).toBe(true);
+    expect(egmAnyOn({ egm: { spec: { enabled: false }, code_review: { high: ["style"] } } })).toBe(
+      true,
+    );
+    expect(egmAnyOn({ egm: { spec: { enabled: false }, drift: { after_merge: true } } })).toBe(
+      true,
+    );
   });
 });
 
@@ -128,7 +132,13 @@ describe("report parsing and tallies", () => {
       const jobDir = path.join(dir, "001-demo");
       const egm = path.join(jobDir, "egm");
       mkdirSync(egm, { recursive: true });
-      for (const name of ["spec-10.md", "spec-2.md", "spec-resolve.md", "spec-skipped.md", "notes.txt"]) {
+      for (const name of [
+        "spec-10.md",
+        "spec-2.md",
+        "spec-resolve.md",
+        "spec-skipped.md",
+        "notes.txt",
+      ]) {
         writeFileSync(path.join(egm, name), "x");
       }
       expect(passFiles(dir, "001-demo")).toEqual([
@@ -145,19 +155,34 @@ describe("report parsing and tallies", () => {
 describe("spec configuration and review selection", () => {
   it("handles spec pass off conditions", () => {
     expect(specPassOff({}, {})).toMatch(/egm is off/);
-    expect(specPassOff({ egm: { spec: { enabled: true, risks: ["high"] } } }, { intake: { risk: "low" } })).toMatch(/risks/);
+    expect(
+      specPassOff(
+        { egm: { spec: { enabled: true, risks: ["high"] } } },
+        { intake: { risk: "low" } },
+      ),
+    ).toMatch(/risks/);
     expect(specPassOff(fullConfig, { intake: { risk: "high" } })).toBeNull();
   });
 
   it("validates egm settings statically", () => {
     expect(specRisksProblems(fullConfig)).toEqual([]);
     expect(specRisksProblems({ egm: { spec: { risks: "high" } } })[0]).toMatch(/must be an array/);
-    expect(specRisksProblems({ egm: { spec: { risks: ["extreme"] } } })[0]).toMatch(/only low, medium, high/);
-    expect(specReauditOnProblems({ egm: { spec: { reaudit_on: "nit" } } })[0]).toMatch(/isn't "blocker" or "major"/);
+    expect(specRisksProblems({ egm: { spec: { risks: ["extreme"] } } })[0]).toMatch(
+      /only low, medium, high/,
+    );
+    expect(specReauditOnProblems({ egm: { spec: { reaudit_on: "nit" } } })[0]).toMatch(
+      /isn't "blocker" or "major"/,
+    );
     expect(lensExcludeProblems({ egm: { lens_exclude: [1] } })[0]).toMatch(/only strings/);
-    expect(egmThinkingProblems({ egm: { thinking: "ultra" } })[0]).toMatch(/isn't a thinking level/);
-    expect(specLeanProblems({ egm: { spec: { mode: "tiny" } } })[0]).toMatch(/isn't "full" or "lean"/);
-    expect(specLeanProblems({ egm: { spec: { lean: { reviewers: [] } } } })[0]).toMatch(/non-empty array/);
+    expect(egmThinkingProblems({ egm: { thinking: "ultra" } })[0]).toMatch(
+      /isn't a thinking level/,
+    );
+    expect(specLeanProblems({ egm: { spec: { mode: "tiny" } } })[0]).toMatch(
+      /isn't "full" or "lean"/,
+    );
+    expect(specLeanProblems({ egm: { spec: { lean: { reviewers: [] } } } })[0]).toMatch(
+      /non-empty array/,
+    );
     expect(specLeanProblems({ egm: { spec: { lean: { thinking: "max" } } } })).toEqual([]);
     expect(isLevel("high")).toBe(true);
     expect(isLevel("bogus")).toBe(false);
@@ -174,7 +199,9 @@ describe("spec configuration and review selection", () => {
   });
 
   it("picks the spec review mode by label, then intake, then config", () => {
-    expect(specReview(fullConfig, { spec_review_label: "lean", intake: { spec_review: "full" } })).toEqual({
+    expect(
+      specReview(fullConfig, { spec_review_label: "lean", intake: { spec_review: "full" } }),
+    ).toEqual({
       mode: "lean",
       source: "label",
       reviewers: ["zoom_out"],
@@ -189,9 +216,19 @@ describe("spec configuration and review selection", () => {
       source: "config",
       reviewers: ["zoom_out", "comprehension"],
     });
-    const leanDefault = { egm: { spec: { enabled: true, mode: "lean", lean: { reviewers: ["style"] } } } };
-    expect(specReview(leanDefault, {})).toEqual({ mode: "lean", source: "config", reviewers: ["style"] });
+    const leanDefault = {
+      egm: { spec: { enabled: true, mode: "lean", lean: { reviewers: ["style"] } } },
+    };
+    expect(specReview(leanDefault, {})).toEqual({
+      mode: "lean",
+      source: "config",
+      reviewers: ["style"],
+    });
     const badLean = { egm: { spec: { enabled: true, mode: "lean", lean: { reviewers: [] } } } };
-    expect(specReview(badLean, {})).toEqual({ mode: "lean", source: "config", reviewers: ["zoom_out"] });
+    expect(specReview(badLean, {})).toEqual({
+      mode: "lean",
+      source: "config",
+      reviewers: ["zoom_out"],
+    });
   });
 });

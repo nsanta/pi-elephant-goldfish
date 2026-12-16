@@ -18,7 +18,12 @@ export const round2 = (x: number) => Math.round(x * 100) / 100;
 export const ORCHESTRATOR_NEEDLE = "Load the `factory` skill";
 
 /** Tokens of one bucket: uncached input, cache reads, output (`reasoning` is inside it) and the calls they came from. */
-export interface Tokens { in: number; cache: number; out: number; calls: number }
+export interface Tokens {
+  in: number;
+  cache: number;
+  out: number;
+  calls: number;
+}
 
 /** The token half of the cost scan, handed back by `sync` and never a property of the job, so `save` can't write it. */
 export interface TokenCount {
@@ -58,20 +63,27 @@ export function plusTokens(a: Tokens, b: Tokens): void {
  * names its own session file in PI_SESSION_FILE; when that file sits in this
  * repo's folder, the folder is the one to read, wherever the session dir is. */
 export function sessionsDir(repo: string): string {
-  const cwd = repo.replace(/^[/\\]/, "").replace(/\\/g, "-").replace(/\//g, "-").replace(/:/g, "-");
+  const cwd = repo
+    .replace(/^[/\\]/, "")
+    .replace(/\\/g, "-")
+    .replace(/\//g, "-")
+    .replace(/:/g, "-");
   const name = `--${cwd}--`;
   const live = process.env.PI_SESSION_FILE;
   if (live && basename(dirname(live)) === name) return dirname(live);
-  const root = process.env.PI_CODING_AGENT_SESSION_DIR ?? join(homedir(), ".pi", "agent", "sessions");
+  const root =
+    process.env.PI_CODING_AGENT_SESSION_DIR ?? join(homedir(), ".pi", "agent", "sessions");
   return join(root, name);
 }
 
 export function promptText(entry: any): string {
   const content = entry.message.content;
   if (typeof content === "string") return content;
-  return (content as any[]).filter((b) => b !== null && typeof b === "object").map((b) => b.text ?? "").join(" ");
+  return (content as any[])
+    .filter((b) => b !== null && typeof b === "object")
+    .map((b) => b.text ?? "")
+    .join(" ");
 }
-
 
 export interface CostOptions {
   repo: string;
@@ -121,34 +133,48 @@ export function scanCost(
   const tokens: TokenCount = { models: {}, orchestrator: zeroTokens(), entries: new Map() };
   if (!existsSync(root)) return [0, {}, 0, tokens];
   const seen = new Set<string>();
-  let total = 0, reportTotal = 0;
+  let total = 0,
+    reportTotal = 0;
   const spend: Record<string, number> = {};
   const perModel: Record<string, Tokens> = {};
   // Sorted by path, so the earliest run is read first when a resumed child's copied
   // history shares entry ids with the original (Python walked the directory in its own order).
   for (const rel of globSync("*/**/run-*/session.jsonl", { cwd: root }).sort()) {
     const entries = readJsonLines(join(root, rel));
-    const firstUser = entries.find((e) => e.type === "message" && (e.message ?? {}).role === "user");
+    const firstUser = entries.find(
+      (e) => e.type === "message" && (e.message ?? {}).role === "user",
+    );
     const first = firstUser ? promptText(firstUser) : "";
     if (!firstUser || !first.includes(needle)) continue;
     for (const e of entries) {
       const msg = e.message;
       const key = `${e.id}\u0000${e.timestamp}`;
-      if (e.type === "message" && msg !== null && typeof msg === "object" && msg.role === "assistant" && !seen.has(key)) {
+      if (
+        e.type === "message" &&
+        msg !== null &&
+        typeof msg === "object" &&
+        msg.role === "assistant" &&
+        !seen.has(key)
+      ) {
         seen.add(key);
         const cost = ((msg.usage ?? {}).cost ?? {}).total ?? 0;
         total += cost;
         const model = msg.provider && msg.model ? `${msg.provider}/${msg.model}` : "unknown";
         spend[model] = (spend[model] ?? 0) + cost;
         if (first.includes(options.reportNeedle ?? REPORT_NEEDLE)) reportTotal += cost;
-        addTokens(perModel[model] ??= zeroTokens(), msg.usage);
+        addTokens((perModel[model] ??= zeroTokens()), msg.usage);
       }
     }
   }
   const sorted: Record<string, number> = {};
   for (const k of Object.keys(spend).sort()) sorted[k] = round2(spend[k]);
   for (const k of Object.keys(perModel).sort()) tokens.models[k] = perModel[k];
-  tokens.orchestrator = orchestratorTokens(job, root, tokens.entries, options.orchestratorNeedle ?? ORCHESTRATOR_NEEDLE);
+  tokens.orchestrator = orchestratorTokens(
+    job,
+    root,
+    tokens.entries,
+    options.orchestratorNeedle ?? ORCHESTRATOR_NEEDLE,
+  );
   return [round2(total), sorted, round2(reportTotal), tokens];
 }
 
@@ -180,7 +206,13 @@ export function orchestratorTokens(
     if (!firstUser || !promptText(firstUser).includes(orchestratorNeedle)) continue;
     for (const e of parsed) {
       const msg = e.message;
-      if (e.type !== "message" || msg === null || typeof msg !== "object" || msg.role !== "assistant") continue;
+      if (
+        e.type !== "message" ||
+        msg === null ||
+        typeof msg !== "object" ||
+        msg.role !== "assistant"
+      )
+        continue;
       const key = `${e.id}\u0000${e.timestamp}`;
       if (entries.has(key)) continue;
       const at = Date.parse(e.timestamp);

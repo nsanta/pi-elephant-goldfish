@@ -17,7 +17,15 @@
  * live in goldfish-report.ts, and the report/async shaping is unit-tested in
  * goldfish-review.test.ts and goldfish-async.test.ts.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -80,9 +88,10 @@ describe("normalizeAskOptions", () => {
   });
 
   it("accepts mixed arrays of both shapes", () => {
-    expect(
-      normalizeAskOptions(["Plain", { title: "Structured", description: "why" }]),
-    ).toEqual([{ title: "Plain" }, { title: "Structured", description: "why" }]);
+    expect(normalizeAskOptions(["Plain", { title: "Structured", description: "why" }])).toEqual([
+      { title: "Plain" },
+      { title: "Structured", description: "why" },
+    ]);
   });
 
   it("drops null/undefined entries defensively", () => {
@@ -101,10 +110,7 @@ describe("normalizeAskOptions", () => {
   });
 
   it("produces at least the two options the dialog needs from the smallest legal call", () => {
-    const options = normalizeAskOptions([
-      { title: "A", description: "first" },
-      "B",
-    ]);
+    const options = normalizeAskOptions([{ title: "A", description: "first" }, "B"]);
     expect(options.length).toBe(2);
   });
 });
@@ -504,7 +510,11 @@ describe("resolveArtifactPath (structured layout)", () => {
   it("bootstrap kind lands under egm/bootstrap regardless of slug", () => {
     const ws = makeWorkspace();
     try {
-      const p = resolveArtifactPath(ws, { name: "bootstrap_report.md", kind: "bootstrap", slug: "ignored" });
+      const p = resolveArtifactPath(ws, {
+        name: "bootstrap_report.md",
+        kind: "bootstrap",
+        slug: "ignored",
+      });
       expect(p).toBe(path.resolve(ws, "egm", "bootstrap", "bootstrap_report.md"));
       expect(existsSync(path.resolve(ws, "egm", "bootstrap"))).toBe(true);
     } finally {

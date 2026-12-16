@@ -211,10 +211,7 @@ export function nextAvailableReportPath(dir: string, fileName: string): string {
  * `<artifact-dir>/egm/bootstrap/<name>`). Flat layout: legacy
  * `<artifact-dir>/<name>`.
  */
-export function resolveArtifactPath(
-  workspaceRoot: string,
-  options: ArtifactPathOptions,
-): string {
+export function resolveArtifactPath(workspaceRoot: string, options: ArtifactPathOptions): string {
   const artifactDir = resolveArtifactDir(workspaceRoot);
   const name = safeArtifactName(options.name);
   if (resolveArtifactLayout(workspaceRoot) === "flat") {

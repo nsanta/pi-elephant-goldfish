@@ -135,7 +135,9 @@ function resolveFilePath(
   workspaceRoot: string,
   label: "Reviewer persona" | "Document standard",
 ): string {
-  const absolutePath = path.isAbsolute(name) ? path.resolve(name) : path.resolve(workspaceRoot, name);
+  const absolutePath = path.isAbsolute(name)
+    ? path.resolve(name)
+    : path.resolve(workspaceRoot, name);
   if (!containedInAny(absolutePath, [workspaceRoot, PACKAGE_ROOT])) {
     throw new Error(`${label} path escapes the workspace and package roots: ${absolutePath}`);
   }

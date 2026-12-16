@@ -47,7 +47,9 @@ function flattenToSingleLine(text: string): string {
  * strings, {title, description} objects, or a mix; null/undefined entries and
  * options left empty after marker stripping are dropped.
  */
-export function normalizeAskOptions(raw: readonly (RawAskOption | null | undefined)[]): AskOption[] {
+export function normalizeAskOptions(
+  raw: readonly (RawAskOption | null | undefined)[],
+): AskOption[] {
   const options: AskOption[] = [];
   for (const entry of raw) {
     if (entry === null || entry === undefined) continue;

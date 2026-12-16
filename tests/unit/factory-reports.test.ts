@@ -37,12 +37,10 @@ describe("factory format helpers", () => {
     expect("a.b+c".replace(new RegExp(escapeRe("a.b+c")), "X")).toBe("X");
     expect(money(3.5)).toBe("3.50");
     expect(now()).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    expect(
-      elapsed({ started: "2026-01-01T00:00:00Z", ended: "2026-01-01T01:05:00Z" }),
-    ).toBe("1h05m");
-    expect(
-      elapsed({ started: "2026-01-01T00:00:00Z", ended: "2026-01-01T00:07:00Z" }),
-    ).toBe("7m");
+    expect(elapsed({ started: "2026-01-01T00:00:00Z", ended: "2026-01-01T01:05:00Z" })).toBe(
+      "1h05m",
+    );
+    expect(elapsed({ started: "2026-01-01T00:00:00Z", ended: "2026-01-01T00:07:00Z" })).toBe("7m");
   });
 });
 
@@ -58,7 +56,9 @@ describe("factory markdown file readers", () => {
     const file = path.join(dir, "doc.md");
     writeFileSync(
       file,
-      ["STATUS: READY", "GATE: PASS", "", "## Summary", "line one", "", "## Notes", "note"].join("\n"),
+      ["STATUS: READY", "GATE: PASS", "", "## Summary", "line one", "", "## Notes", "note"].join(
+        "\n",
+      ),
     );
     expect(firstLine(file)).toBe("STATUS: READY");
     expect(firstLine(path.join(dir, "missing.md"))).toBeNull();
@@ -93,7 +93,13 @@ describe("factory report helpers", () => {
       '<a href="https://example.com/a?b=1&amp;c=2">#1</a>',
     );
     expect(alink(null, "<x>")).toBe("&lt;x&gt;");
-    const html = table(["A", "<B>"], [["1", esc("<x>")], ["2", "ok"]]);
+    const html = table(
+      ["A", "<B>"],
+      [
+        ["1", esc("<x>")],
+        ["2", "ok"],
+      ],
+    );
     expect(html).toContain("<th>A</th>");
     expect(html).toContain("<th>&lt;B&gt;</th>");
     expect(html).toContain("<td>&lt;x&gt;</td>");
@@ -117,12 +123,15 @@ describe("factory report helpers", () => {
       return p;
     };
     expect(validateReport(write("a.html", "<html></html>"))).toMatch(/not a whole document/);
-    expect(
-      validateReport(write("b.html", "<!DOCTYPE html><html></html>")),
-    ).toMatch(/design contract marker is missing/);
+    expect(validateReport(write("b.html", "<!DOCTYPE html><html></html>"))).toMatch(
+      /design contract marker is missing/,
+    );
     expect(
       validateReport(
-        write("c.html", "<!DOCTYPE html><html><!-- contract:artifact-forger v2 --> https://x/@latest</html>"),
+        write(
+          "c.html",
+          "<!DOCTYPE html><html><!-- contract:artifact-forger v2 --> https://x/@latest</html>",
+        ),
       ),
     ).toMatch(/@latest/);
     expect(
@@ -135,12 +144,18 @@ describe("factory report helpers", () => {
     ).toMatch(/isn't on https/);
     expect(
       validateReport(
-        write("e.html", "<!DOCTYPE html><html><!-- contract:artifact-forger v2 --><!-- report:tldr --></html>"),
+        write(
+          "e.html",
+          "<!DOCTYPE html><html><!-- contract:artifact-forger v2 --><!-- report:tldr --></html>",
+        ),
       ),
     ).toMatch(/placeholder report:tldr is left/);
     expect(
       validateReport(
-        write("f.html", "<!DOCTYPE html><html><!-- contract:artifact-forger v2 --><title>Artifact Template</title></html>"),
+        write(
+          "f.html",
+          "<!DOCTYPE html><html><!-- contract:artifact-forger v2 --><title>Artifact Template</title></html>",
+        ),
       ),
     ).toMatch(/template's title is left/);
 

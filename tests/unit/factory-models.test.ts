@@ -25,7 +25,15 @@ describe("parseModel / validModel / isSetting", () => {
   });
 
   it("rejects inherit, missing provider, bad provider chars and whitespace ids", () => {
-    for (const bad of ["inherit/x", "noslash", "/id", "bad provider/id", "nan/", "nan/has space", 42]) {
+    for (const bad of [
+      "inherit/x",
+      "noslash",
+      "/id",
+      "bad provider/id",
+      "nan/",
+      "nan/has space",
+      42,
+    ]) {
       expect(() => parseModel(bad), String(bad)).toThrow(ValueError);
     }
   });

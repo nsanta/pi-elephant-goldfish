@@ -20,7 +20,6 @@ export const JOB_ID = /^[0-9a-z][0-9a-z-]*$/;
 export type Job = Record<string, any>;
 export type Row = string | number;
 
-
 // Roles that get a model from config.json `models` as soon as a job exists.
 export const BASE_ROLES = ["intake", "spec", "builder", "approver"];
 // Roles whose pi-subagents run id the orchestrator may record with `job run`.
@@ -56,15 +55,47 @@ export const UNUSED_CDNS = [
   '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>',
   '<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>',
 ];
-export const FOOTER = "Markdown remains the source of truth — this artifact is a projection for review.";
-export const FILE_ORDER = ["issue.md", "intake.md", "spec.md", "build.md", "decision.md", "rejection.md"];
+export const FOOTER =
+  "Markdown remains the source of truth — this artifact is a projection for review.";
+export const FILE_ORDER = [
+  "issue.md",
+  "intake.md",
+  "spec.md",
+  "build.md",
+  "decision.md",
+  "rejection.md",
+];
 // The tags the forger may write in prose; any other tag found raw from the issue's
 // quoted lines is a leak.
-export const PROSE_TAGS = new Set(["p", "h2", "h3", "ul", "ol", "li", "a", "code", "strong", "em", "b", "i", "br",
-  "div", "span", "table", "thead", "tbody", "tr", "td", "th", "small", "sup", "sub", "blockquote"]);
+export const PROSE_TAGS = new Set([
+  "p",
+  "h2",
+  "h3",
+  "ul",
+  "ol",
+  "li",
+  "a",
+  "code",
+  "strong",
+  "em",
+  "b",
+  "i",
+  "br",
+  "div",
+  "span",
+  "table",
+  "thead",
+  "tbody",
+  "tr",
+  "td",
+  "th",
+  "small",
+  "sup",
+  "sub",
+  "blockquote",
+]);
 
 // ---- Python's string helpers, ported ---------------------------------------
-
 
 /** True when the project turned a surface off: `surface_reviewers.<surface>` is `{}` (or null),
  * so the project has no reviewer for it however intake rates a job. A row with one reviewer and
@@ -72,9 +103,11 @@ export const PROSE_TAGS = new Set(["p", "h2", "h3", "ul", "ol", "li", "a", "code
  * reads the same row. */
 export function surfaceOff(surface: string): boolean {
   const row = (CONFIG.surface_reviewers ?? {})[surface];
-  return row === null || (typeof row === "object" && !Array.isArray(row) && Object.keys(row).length === 0);
+  return (
+    row === null ||
+    (typeof row === "object" && !Array.isArray(row) && Object.keys(row).length === 0)
+  );
 }
-
 
 /** A surface as intake rated it, with `(off)` when the project turned it off: no reviewer runs for it. */
 export function surfaceLabel(surface: string): string {

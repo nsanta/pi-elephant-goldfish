@@ -13,12 +13,7 @@ import path from "node:path";
 import type { ChildUsage } from "./child-events.ts";
 import type { ToolCallCount } from "./goldfish-args.ts";
 import { nextAvailableReportPath } from "./artifact-dir.ts";
-import {
-  RETRIED_NOTE,
-  singleLine,
-  usageLines,
-  type ReviewerStatus,
-} from "./goldfish-review.ts";
+import { RETRIED_NOTE, singleLine, usageLines, type ReviewerStatus } from "./goldfish-review.ts";
 import { tallySeverities } from "./goldfish-report.ts";
 
 export { tallySeverities };
@@ -158,7 +153,9 @@ export function tallyOutcomes(outcomes: ReviewerOutcome[]): ReviewerResult[] {
     status: outcome.status,
     ...(outcome.retried ? { retried: true as const } : {}),
     ...tallySeverities(outcome.stdout),
-    ...(outcome.calls ? { toolCalls: outcome.calls.toolCalls, capReached: outcome.calls.capReached } : {}),
+    ...(outcome.calls
+      ? { toolCalls: outcome.calls.toolCalls, capReached: outcome.calls.capReached }
+      : {}),
     ...(outcome.usage
       ? {
           model: outcome.usage.model,

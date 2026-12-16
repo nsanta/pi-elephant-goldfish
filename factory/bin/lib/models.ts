@@ -19,7 +19,8 @@ export function parseModel(value: unknown): [string, string, string | null] {
   const slash = text.indexOf("/");
   const provider = slash === -1 ? "" : text.slice(0, slash);
   const rest = slash === -1 ? "" : text.slice(slash + 1);
-  if (slash === -1 || provider === "inherit" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(provider)) throw new ValueError(String(value));
+  if (slash === -1 || provider === "inherit" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(provider))
+    throw new ValueError(String(value));
   const colon = rest.lastIndexOf(":");
   let modelId = rest;
   let level: string | null = null;
@@ -47,7 +48,8 @@ export function isSetting(value: unknown): boolean {
 
 /** `inherit` → the session's model (PI_PROVIDER/PI_MODEL, set for every command pi runs), else null. */
 export function resolveInherit(value: string): string | null {
-  const provider = process.env.PI_PROVIDER, model = process.env.PI_MODEL;
+  const provider = process.env.PI_PROVIDER,
+    model = process.env.PI_MODEL;
   if (value === "inherit" && provider && model) return `${provider}/${model}`;
   return null;
 }
@@ -72,7 +74,9 @@ export class SequenceMatcher {
   }
 
   findLongestMatch(alo: number, ahi: number, blo: number, bhi: number): [number, number, number] {
-    let bestI = alo, bestJ = blo, bestSize = 0;
+    let bestI = alo,
+      bestJ = blo,
+      bestSize = 0;
     let j2len = new Map<number, number>();
     for (let i = alo; i < ahi; i++) {
       const newj2len = new Map<number, number>();
@@ -112,25 +116,37 @@ export class SequenceMatcher {
   ratio(): number {
     const [la, lb] = [[...this.a].length, [...this.b].length];
     const matches = this.matchingBlocks().reduce((sum, [, , k]) => sum + k, 0);
-    return 2 * matches / (la + lb);
+    return (2 * matches) / (la + lb);
   }
 }
 
 /** difflib.get_close_matches: through the three ratios with cutoff, best `n` first; ties keep the larger id first (heapq.nlargest). */
-export function getCloseMatches(word: string, possibilities: string[], n = 3, cutoff = 0.5): string[] {
+export function getCloseMatches(
+  word: string,
+  possibilities: string[],
+  n = 3,
+  cutoff = 0.5,
+): string[] {
   const scored: Array<[number, string]> = [];
   for (const s of possibilities) {
     const sm = new SequenceMatcher(word, s);
     if (sm.ratio() >= cutoff) scored.push([sm.ratio(), s]);
   }
-  return scored.sort((x, y) => y[0] - x[0] || (x[1] < y[1] ? 1 : x[1] > y[1] ? -1 : 0)).slice(0, n).map(([, s]) => s);
+  return scored
+    .sort((x, y) => y[0] - x[0] || (x[1] < y[1] ? 1 : x[1] > y[1] ? -1 : 0))
+    .slice(0, n)
+    .map(([, s]) => s);
 }
 
 /** Up to n ids from `available` that look most like `value`, best first (always one when available isn't empty). */
 export function closest(value: string, available: string[], n = 3): string[] {
   let matches = getCloseMatches(value, available, n, 0.5);
   if (!matches.length && available.length) {
-    matches = [available.reduce((best, a) => (new SequenceMatcher(value, a).ratio() > new SequenceMatcher(value, best).ratio() ? a : best))];
+    matches = [
+      available.reduce((best, a) =>
+        new SequenceMatcher(value, a).ratio() > new SequenceMatcher(value, best).ratio() ? a : best,
+      ),
+    ];
   }
   return matches;
 }

@@ -338,7 +338,9 @@ export function validateSubtreeIndex(parsed: unknown): { ok: boolean; errors: st
     if (typeof entry.path !== "string") {
       errors.push(`subtree_index[${i}].path must be a string`);
     } else if (!isSafeRelativePath(entry.path)) {
-      errors.push(`subtree_index[${i}].path must be relative to the target root (no absolute path or '..')`);
+      errors.push(
+        `subtree_index[${i}].path must be relative to the target root (no absolute path or '..')`,
+      );
     }
     if (typeof entry.summary !== "string")
       errors.push(`subtree_index[${i}].summary must be a string`);

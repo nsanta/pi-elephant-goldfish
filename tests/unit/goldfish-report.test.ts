@@ -25,7 +25,9 @@ describe("buildChildPrompt", () => {
     expect(prompt).toContain("Mode: review.");
     expect(prompt).toContain("Target document: /ws/docs/design.md [range: 10-40]");
     expect(prompt).toContain("[semantic target: the error handling]");
-    expect(prompt).toContain("Baseline reading list (read these before judging): /ws/AGENTS.md, /ws/README.md");
+    expect(prompt).toContain(
+      "Baseline reading list (read these before judging): /ws/AGENTS.md, /ws/README.md",
+    );
     expect(prompt).toContain("Severity: Blocker|Major|Nit");
     expect(prompt).toContain("No findings.");
   });

@@ -61,7 +61,9 @@ function realRoot(root: string): string {
  */
 export function isWriteAllowed(inputPath: string, cwd: string, root: string): boolean {
   if (!inputPath || inputPath.includes("\0")) return false;
-  const absolute = path.isAbsolute(inputPath) ? path.resolve(inputPath) : path.resolve(cwd, inputPath);
+  const absolute = path.isAbsolute(inputPath)
+    ? path.resolve(inputPath)
+    : path.resolve(cwd, inputPath);
   return isWithin(realRoot(root), realpathDeepestAncestor(absolute));
 }
 
@@ -81,7 +83,8 @@ export default function bootstrapGuard(pi: ExtensionAPI): void {
       // Fail closed: a worker without the root flag must not write anywhere.
       return {
         block: true,
-        reason: "Bootstrap write guard is misconfigured (no target root); refusing to modify files.",
+        reason:
+          "Bootstrap write guard is misconfigured (no target root); refusing to modify files.",
       };
     }
     const cwd = root;

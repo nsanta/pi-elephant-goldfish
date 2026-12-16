@@ -22,6 +22,8 @@ export function header(path: string): Record<string, string> {
 
 /** Body of a `## heading` section, or null. Python's `\Z` is `(?![\s\S])` here. */
 export function section(path: string, heading: string): string | null {
-  const m = new RegExp(`^## ${escapeRe(heading)}\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m").exec(readFileSync(path, "utf8"));
+  const m = new RegExp(`^## ${escapeRe(heading)}\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m").exec(
+    readFileSync(path, "utf8"),
+  );
   return m ? m[1].trim() : null;
 }

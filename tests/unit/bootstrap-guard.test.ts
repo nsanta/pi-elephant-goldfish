@@ -77,9 +77,7 @@ describe("bootstrap-guard", () => {
   it("ignores non-mutating tools and fails closed without a root flag", () => {
     const root = tempDir("egm-guard-root-");
     const readRec = harness(root);
-    expect(
-      readRec.handler?.({ toolName: "read", input: { path: "/etc/passwd" } }),
-    ).toBeUndefined();
+    expect(readRec.handler?.({ toolName: "read", input: { path: "/etc/passwd" } })).toBeUndefined();
 
     const noRoot = harness(undefined);
     expect(

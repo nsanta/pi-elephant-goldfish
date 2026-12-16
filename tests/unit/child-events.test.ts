@@ -124,10 +124,15 @@ describe("usageByModel / childUsage", () => {
     const stream = [
       SESSION_HEADER,
       assistantEnd(),
-      assistantEnd({ usage: { ...USAGE, input: 50, cacheRead: 500, output: 5, cost: { total: 0.007 } } }),
+      assistantEnd({
+        usage: { ...USAGE, input: 50, cacheRead: 500, output: 5, cost: { total: 0.007 } },
+      }),
     ].join("");
     expect([...usageByModel(stream)]).toEqual([
-      ["zai/glm-5.4", { model: "zai/glm-5.4", calls: 2, input: 150, cacheRead: 1500, output: 25, cost: 0.038 }],
+      [
+        "zai/glm-5.4",
+        { model: "zai/glm-5.4", calls: 2, input: 150, cacheRead: 1500, output: 25, cost: 0.038 },
+      ],
     ]);
   });
 
@@ -148,7 +153,10 @@ describe("usageByModel / childUsage", () => {
       assistantEnd({ model: "", provider: "" }),
     ].join("");
     expect([...usageByModel(stream)]).toEqual([
-      ["unknown", { model: "unknown", calls: 3, input: 300, cacheRead: 3000, output: 60, cost: 0.093 }],
+      [
+        "unknown",
+        { model: "unknown", calls: 3, input: 300, cacheRead: 3000, output: 60, cost: 0.093 },
+      ],
     ]);
   });
 
@@ -212,7 +220,9 @@ describe("usageByModel / childUsage", () => {
 
 describe("childStatus", () => {
   it("maps a final error with an errorMessage to error with that message", () => {
-    expect(childStatus(assistantEnd({ stopReason: "error", errorMessage: "500 upstream" }))).toEqual({
+    expect(
+      childStatus(assistantEnd({ stopReason: "error", errorMessage: "500 upstream" })),
+    ).toEqual({
       status: "error",
       errorMessage: "500 upstream",
     });
@@ -257,7 +267,9 @@ describe("childStatus", () => {
 
   it("lets a final error or length win over agent_settled aborted", () => {
     const settled = `${JSON.stringify({ type: "agent_settled", aborted: true })}\n`;
-    expect(childStatus(`${assistantEnd({ stopReason: "error", errorMessage: "boom" })}${settled}`)).toEqual({
+    expect(
+      childStatus(`${assistantEnd({ stopReason: "error", errorMessage: "boom" })}${settled}`),
+    ).toEqual({
       status: "error",
       errorMessage: "boom",
     });
@@ -267,7 +279,11 @@ describe("childStatus", () => {
   });
 
   it("stays ok when agent_settled is not aborted or absent", () => {
-    expect(childStatus(`${assistantEnd()}${JSON.stringify({ type: "agent_settled", aborted: false })}\n`)).toEqual({
+    expect(
+      childStatus(
+        `${assistantEnd()}${JSON.stringify({ type: "agent_settled", aborted: false })}\n`,
+      ),
+    ).toEqual({
       status: "ok",
     });
   });
@@ -277,15 +293,27 @@ describe("formatUsageLine", () => {
   it("writes the agreed shape with the model and the cost", () => {
     expect(
       formatUsageLine(
-        { model: "zai/glm-5.4", calls: 50, input: 217000, cacheRead: 1760000, output: 86000, cost: 0.1234567 },
+        {
+          model: "zai/glm-5.4",
+          calls: 50,
+          input: 217000,
+          cacheRead: 1760000,
+          output: 86000,
+          cost: 0.1234567,
+        },
         510,
       ),
-    ).toBe("Usage: 50 calls, 217000 in, 1760000 cache, 86000 out, 510 s, model zai/glm-5.4, cost 0.123457");
+    ).toBe(
+      "Usage: 50 calls, 217000 in, 1760000 cache, 86000 out, 510 s, model zai/glm-5.4, cost 0.123457",
+    );
   });
 
   it("omits the cost when it is 0", () => {
     expect(
-      formatUsageLine({ model: "zai/glm-5.4", calls: 1, input: 10, cacheRead: 0, output: 2, cost: 0 }, 3),
+      formatUsageLine(
+        { model: "zai/glm-5.4", calls: 1, input: 10, cacheRead: 0, output: 2, cost: 0 },
+        3,
+      ),
     ).toBe("Usage: 1 calls, 10 in, 0 cache, 2 out, 3 s, model zai/glm-5.4");
   });
 
@@ -304,7 +332,14 @@ describe("parseChildStream", () => {
   it("returns text, usage and status together", () => {
     expect(parseChildStream(assistantEnd())).toEqual({
       text: "No findings.\n",
-      usage: { model: "zai/glm-5.4", calls: 1, input: 100, cacheRead: 1000, output: 20, cost: 0.031 },
+      usage: {
+        model: "zai/glm-5.4",
+        calls: 1,
+        input: 100,
+        cacheRead: 1000,
+        output: 20,
+        cost: 0.031,
+      },
       status: { status: "ok" },
     });
   });
@@ -316,7 +351,14 @@ describe("settleChild (runner rule)", () => {
       status: "ok",
       errorMessage: undefined,
       text: "No findings.\n",
-      usage: { model: "zai/glm-5.4", calls: 1, input: 100, cacheRead: 1000, output: 20, cost: 0.031 },
+      usage: {
+        model: "zai/glm-5.4",
+        calls: 1,
+        input: 100,
+        cacheRead: 1000,
+        output: 20,
+        cost: 0.031,
+      },
       seconds: 12,
     });
   });
@@ -327,12 +369,22 @@ describe("settleChild (runner rule)", () => {
     expect(settled.status).toBe("error");
     expect(settled.errorMessage).toBe("500 upstream");
     expect(settled.text).toBe("");
-    expect(settled.usage).toEqual({ model: "zai/glm-5.4", calls: 1, input: 100, cacheRead: 1000, output: 20, cost: 0.031 });
+    expect(settled.usage).toEqual({
+      model: "zai/glm-5.4",
+      calls: 1,
+      input: 100,
+      cacheRead: 1000,
+      output: 20,
+      cost: 0.031,
+    });
     expect(settled.seconds).toBe(9);
   });
 
   it("drops the text of a child that did not exit 0 (timeout, abort, non-zero exit) but records its usage", () => {
-    const stream = assistantEnd({ content: [{ type: "text", text: "Severity: Major\nScope: 1" }], stopReason: "toolUse" });
+    const stream = assistantEnd({
+      content: [{ type: "text", text: "Severity: Major\nScope: 1" }],
+      stopReason: "toolUse",
+    });
     for (const exit of [
       { status: "timeout" as const },
       { status: "error" as const, errorMessage: "aborted by user" },

@@ -176,7 +176,9 @@ export default function egmCore(pi: ExtensionAPI) {
         };
       }
 
-      const optionList = options.map((option, index) => `${index + 1}) ${formatAskOption(option)}`).join(" ");
+      const optionList = options
+        .map((option, index) => `${index + 1}) ${formatAskOption(option)}`)
+        .join(" ");
       return {
         content: [
           {

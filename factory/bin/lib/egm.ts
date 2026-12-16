@@ -12,14 +12,21 @@ import { repr } from "./text.ts";
 export const TIERS = ["low", "medium", "high"];
 
 export const EGM_DEFAULTS = {
-  spec: { enabled: true, reviewers: ["zoom_out", "codebase_details", "comprehension"],
-    standards: { zoom_out: "zoom-out-standard" }, reaudit: true, mode: "full", lean: { reviewers: ["zoom_out"] } },
+  spec: {
+    enabled: true,
+    reviewers: ["zoom_out", "codebase_details", "comprehension"],
+    standards: { zoom_out: "zoom-out-standard" },
+    reaudit: true,
+    mode: "full",
+    lean: { reviewers: ["zoom_out"] },
+  },
   code_review: { low: [], medium: [], high: [] },
   drift: { after_merge: false, issue_label: "factory:drift" },
   context: [] as string[],
 };
 // EGM's own severity line (goldfish.ts:267) and its per-reviewer heading (buildReport).
-export const SEVERITY = /^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?[ \t]*severity:[ \t]*(?:\*\*)?[ \t]*(blocker|major|nit)\b/gim;
+export const SEVERITY =
+  /^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?[ \t]*severity:[ \t]*(?:\*\*)?[ \t]*(blocker|major|nit)\b/gim;
 export const REVIEWER_HEADING = /^## (\S+) \((ok|timeout|error)\)[ \t]*$/gm;
 export const PASS_FILE = /^spec-(\d+)\.md$/;
 export const LEDGER_LINE = /^- (APPLIED|CONTESTED|OPEN|DECLINED) \| (Blocker|Major|Nit) \|/gm;
@@ -31,8 +38,15 @@ export function egmConfig(config: Record<string, any>): Record<string, any> {
   if (section === null || typeof section !== "object" || Array.isArray(section)) return {};
   const out: Record<string, any> = structuredClone(EGM_DEFAULTS);
   for (const [key, value] of Object.entries(section)) {
-    out[key] = value !== null && typeof value === "object" && !Array.isArray(value) && out[key] !== null && typeof out[key] === "object" && !Array.isArray(out[key])
-      ? { ...out[key], ...value } : value;
+    out[key] =
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      out[key] !== null &&
+      typeof out[key] === "object" &&
+      !Array.isArray(out[key])
+        ? { ...out[key], ...value }
+        : value;
   }
   return out;
 }
@@ -40,7 +54,14 @@ export function egmConfig(config: Record<string, any>): Record<string, any> {
 /** True when any EGM feature is switched on: the install then needs the marker line. */
 export function egmAnyOn(config: Record<string, any>): boolean {
   const egm = egmConfig(config);
-  return Object.keys(egm).length > 0 && Boolean(egm.spec.enabled || Object.values(egm.code_review).some((v: any) => v && v.length) || egm.drift.after_merge);
+  return (
+    Object.keys(egm).length > 0 &&
+    Boolean(
+      egm.spec.enabled ||
+      Object.values(egm.code_review).some((v: any) => v && v.length) ||
+      egm.drift.after_merge,
+    )
+  );
 }
 
 /** Goldfish spec passes so far: `egm/spec-<n>.md` with an all-digit n, sorted.
@@ -59,19 +80,29 @@ export function passFiles(jobsDir: string, jobId: string): string[] {
 
 /** Tally, reviewer statuses and failed reviewers of a report in EGM's
  * buildReport shape; null when no `## <reviewer> (<status>)` heading is found. */
-export function parseReport(text: string): { tally: Record<string, number>; reviewers: Array<{ reviewer: string; status: string }>; failed: string[] } | null {
+export function parseReport(text: string): {
+  tally: Record<string, number>;
+  reviewers: Array<{ reviewer: string; status: string }>;
+  failed: string[];
+} | null {
   const headings = [...text.matchAll(REVIEWER_HEADING)];
   if (!headings.length) return null;
   const tally: Record<string, number> = { Blocker: 0, Major: 0, Nit: 0 };
   const reviewerList: Array<{ reviewer: string; status: string }> = [];
   headings.forEach((m, i) => {
     const end = i + 1 < headings.length ? headings[i + 1].index! : text.length;
-    for (const sev of text.slice(m.index! + m[0].length, end).matchAll(new RegExp(SEVERITY.source, "gim"))) {
+    for (const sev of text
+      .slice(m.index! + m[0].length, end)
+      .matchAll(new RegExp(SEVERITY.source, "gim"))) {
       tally[sev[1].charAt(0).toUpperCase() + sev[1].slice(1).toLowerCase()] += 1;
     }
     reviewerList.push({ reviewer: m[1], status: m[2] });
   });
-  return { tally, reviewers: reviewerList, failed: reviewerList.filter((r) => r.status !== "ok").map((r) => r.reviewer) };
+  return {
+    tally,
+    reviewers: reviewerList,
+    failed: reviewerList.filter((r) => r.status !== "ok").map((r) => r.reviewer),
+  };
 }
 
 export function tallyLine(tally: Record<string, number>): string {
@@ -81,7 +112,8 @@ export function tallyLine(tally: Record<string, number>): string {
 /** Findings per state and severity in the `## Ledger` of spec-resolve.md. */
 export function ledgerCounts(body: string): Record<string, Record<string, number>> {
   const counts: Record<string, Record<string, number>> = {};
-  for (const s of ["APPLIED", "CONTESTED", "OPEN", "DECLINED"]) counts[s] = { Blocker: 0, Major: 0, Nit: 0 };
+  for (const s of ["APPLIED", "CONTESTED", "OPEN", "DECLINED"])
+    counts[s] = { Blocker: 0, Major: 0, Nit: 0 };
   for (const m of body.matchAll(LEDGER_LINE)) counts[m[1]][m[2]] += 1;
   return counts;
 }
@@ -111,7 +143,8 @@ export function specPassOff(config: Record<string, any>, job: Record<string, any
   if (!cfg.enabled) return "egm is off (config.json has no egm.spec.enabled)";
   const risks = cfg.risks;
   const risk = (job.intake ?? {}).risk;
-  if (Array.isArray(risks) && !risks.includes(risk)) return `egm is off (config.json egm.spec.risks leaves out ${risk})`;
+  if (Array.isArray(risks) && !risks.includes(risk))
+    return `egm is off (config.json egm.spec.risks leaves out ${risk})`;
   return null;
 }
 
@@ -120,12 +153,18 @@ export function specPassOff(config: Record<string, any>, job: Record<string, any
  * `egm` or `egm.spec` that is null or not an object is skipped here, never thrown on. */
 export function specRisksProblems(config: Record<string, any>): string[] {
   const egm = config.egm;
-  const spec = egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.spec : undefined;
+  const spec =
+    egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.spec : undefined;
   if (spec === null || typeof spec !== "object" || !("risks" in spec)) return [];
   const risks = spec.risks;
-  if (!Array.isArray(risks)) return ["config.json egm.spec.risks must be an array of risk tiers (one of: low, medium, high)"];
+  if (!Array.isArray(risks))
+    return [
+      "config.json egm.spec.risks must be an array of risk tiers (one of: low, medium, high)",
+    ];
   const bad = risks.filter((r) => !TIERS.includes(r));
-  return bad.length ? [`config.json egm.spec.risks has ${bad.map(repr).join(", ")}: only ${TIERS.join(", ")}`] : [];
+  return bad.length
+    ? [`config.json egm.spec.risks has ${bad.map(repr).join(", ")}: only ${TIERS.join(", ")}`]
+    : [];
 }
 
 /** The static check of `egm.spec.reaudit_on`, whenever the key is present whatever `enabled` says: one
@@ -133,21 +172,27 @@ export function specRisksProblems(config: Record<string, any>): string[] {
  * `egm.spec` that is null or not an object is skipped here, never thrown on. */
 export function specReauditOnProblems(config: Record<string, any>): string[] {
   const egm = config.egm;
-  const spec = egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.spec : undefined;
+  const spec =
+    egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.spec : undefined;
   if (spec === null || typeof spec !== "object" || !("reaudit_on" in spec)) return [];
   const on = spec.reaudit_on;
-  return on === "blocker" || on === "major" ? [] : [`config.json egm.spec.reaudit_on: ${repr(on)} isn't "blocker" or "major"`];
+  return on === "blocker" || on === "major"
+    ? []
+    : [`config.json egm.spec.reaudit_on: ${repr(on)} isn't "blocker" or "major"`];
 }
 
 /** The static check of `egm.lens_exclude`, whenever the key is present: one problem when it isn't an
  * array, one listing its bad items. Read from the config directly, as specRisksProblems() is. */
 export function lensExcludeProblems(config: Record<string, any>): string[] {
   const egm = config.egm;
-  if (egm === null || typeof egm !== "object" || Array.isArray(egm) || !("lens_exclude" in egm)) return [];
+  if (egm === null || typeof egm !== "object" || Array.isArray(egm) || !("lens_exclude" in egm))
+    return [];
   const globs = egm.lens_exclude;
   if (!Array.isArray(globs)) return ["config.json egm.lens_exclude must be an array of globs"];
   const bad = globs.filter((g) => typeof g !== "string");
-  return bad.length ? [`config.json egm.lens_exclude has ${bad.map(repr).join(", ")}: only strings`] : [];
+  return bad.length
+    ? [`config.json egm.lens_exclude has ${bad.map(repr).join(", ")}: only strings`]
+    : [];
 }
 
 /** The thinking level the Goldfish reviewers are asked for: `egm.thinking` when it is one of
@@ -160,7 +205,8 @@ export function isLevel(value: unknown): value is string {
 
 export function egmThinking(config: Record<string, any>): string | null {
   const egm = config.egm;
-  const thinking = egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.thinking : undefined;
+  const thinking =
+    egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.thinking : undefined;
   return isLevel(thinking) ? thinking : null;
 }
 
@@ -168,8 +214,17 @@ export function egmThinking(config: Record<string, any>): string | null {
  * level, whatever its type (`null` included); the plan treats such a value as absent. */
 export function egmThinkingProblems(config: Record<string, any>): string[] {
   const egm = config.egm;
-  if (egm === null || typeof egm !== "object" || Array.isArray(egm) || !("thinking" in egm) || egmThinking(config) !== null) return [];
-  return [`config.json egm.thinking: ${repr(egm.thinking)} isn't a thinking level (one of: ${LEVELS.join(", ")})`];
+  if (
+    egm === null ||
+    typeof egm !== "object" ||
+    Array.isArray(egm) ||
+    !("thinking" in egm) ||
+    egmThinking(config) !== null
+  )
+    return [];
+  return [
+    `config.json egm.thinking: ${repr(egm.thinking)} isn't a thinking level (one of: ${LEVELS.join(", ")})`,
+  ];
 }
 
 /** The static check of `egm.spec.mode` and `egm.spec.lean`, whenever each is present whatever `enabled`
@@ -178,19 +233,35 @@ export function egmThinkingProblems(config: Record<string, any>): string[] {
  * directly, as specRisksProblems() is. */
 export function specLeanProblems(config: Record<string, any>): string[] {
   const egm = config.egm;
-  const spec = egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.spec : undefined;
+  const spec =
+    egm !== null && typeof egm === "object" && !Array.isArray(egm) ? egm.spec : undefined;
   if (spec === null || typeof spec !== "object" || Array.isArray(spec)) return [];
   const problems: string[] = [];
-  if ("mode" in spec && spec.mode !== "full" && spec.mode !== "lean") problems.push(`config.json egm.spec.mode: ${repr(spec.mode)} isn't "full" or "lean"`);
+  if ("mode" in spec && spec.mode !== "full" && spec.mode !== "lean")
+    problems.push(`config.json egm.spec.mode: ${repr(spec.mode)} isn't "full" or "lean"`);
   if (!("lean" in spec)) return problems;
   const lean = spec.lean;
-  if (lean === null || typeof lean !== "object" || Array.isArray(lean)) return [...problems, "config.json egm.spec.lean must be an object (reviewers, an optional thinking level)"];
+  if (lean === null || typeof lean !== "object" || Array.isArray(lean))
+    return [
+      ...problems,
+      "config.json egm.spec.lean must be an object (reviewers, an optional thinking level)",
+    ];
   if ("reviewers" in lean) {
     const reviewers = lean.reviewers;
-    if (!Array.isArray(reviewers) || !reviewers.length) problems.push("config.json egm.spec.lean.reviewers must be a non-empty array of strings");
-    else if (reviewers.some((r) => typeof r !== "string")) problems.push(`config.json egm.spec.lean.reviewers has ${reviewers.filter((r) => typeof r !== "string").map(repr).join(", ")}: only strings`);
+    if (!Array.isArray(reviewers) || !reviewers.length)
+      problems.push("config.json egm.spec.lean.reviewers must be a non-empty array of strings");
+    else if (reviewers.some((r) => typeof r !== "string"))
+      problems.push(
+        `config.json egm.spec.lean.reviewers has ${reviewers
+          .filter((r) => typeof r !== "string")
+          .map(repr)
+          .join(", ")}: only strings`,
+      );
   }
-  if ("thinking" in lean && !isLevel(lean.thinking)) problems.push(`config.json egm.spec.lean.thinking: ${repr(lean.thinking)} isn't a thinking level (one of: ${LEVELS.join(", ")})`);
+  if ("thinking" in lean && !isLevel(lean.thinking))
+    problems.push(
+      `config.json egm.spec.lean.thinking: ${repr(lean.thinking)} isn't a thinking level (one of: ${LEVELS.join(", ")})`,
+    );
   return problems;
 }
 
@@ -206,21 +277,32 @@ export function specReview(
   job: Record<string, any>,
 ): { mode: "full" | "lean"; source: "label" | "intake" | "config"; reviewers: string[] } {
   const cfg = egmConfig(config).spec ?? {};
-  const label = job.spec_review_label, intake = (job.intake ?? {}).spec_review;
+  const label = job.spec_review_label,
+    intake = (job.intake ?? {}).spec_review;
   let mode: "full" | "lean", source: "label" | "intake" | "config";
   if (label === "lean" || label === "full") [mode, source] = [label, "label"];
   else if (intake === "lean" || intake === "full") [mode, source] = [intake, "intake"];
   else [mode, source] = [cfg.mode === "lean" ? "lean" : "full", "config"];
   if (mode === "full") return { mode, source, reviewers: cfg.reviewers };
   const lean = cfg.lean;
-  const reviewers = lean !== null && typeof lean === "object" && !Array.isArray(lean) && Array.isArray(lean.reviewers) && lean.reviewers.length && lean.reviewers.every((r: unknown) => typeof r === "string") ? lean.reviewers : EGM_DEFAULTS.spec.lean.reviewers;
+  const reviewers =
+    lean !== null &&
+    typeof lean === "object" &&
+    !Array.isArray(lean) &&
+    Array.isArray(lean.reviewers) &&
+    lean.reviewers.length &&
+    lean.reviewers.every((r: unknown) => typeof r === "string")
+      ? lean.reviewers
+      : EGM_DEFAULTS.spec.lean.reviewers;
   return { mode, source, reviewers };
 }
 
 /** `egm.spec.lean.thinking` when it is a level, null when absent or not one: the lean pass's own level. */
 export function specLeanThinking(config: Record<string, any>): string | null {
   const lean = (egmConfig(config).spec ?? {}).lean;
-  return lean !== null && typeof lean === "object" && !Array.isArray(lean) && isLevel(lean.thinking) ? lean.thinking : null;
+  return lean !== null && typeof lean === "object" && !Array.isArray(lean) && isLevel(lean.thinking)
+    ? lean.thinking
+    : null;
 }
 
 /** The thinking level a lean pass asks its reviewers for: its own when it is a level, else the full

@@ -73,7 +73,10 @@ export function validateStateValue(value: unknown): StateValidation {
   }
   const bytes = Buffer.byteLength(json, "utf8");
   if (bytes > MAX_STATE_BYTES) {
-    return { ok: false, error: `state value is ${bytes} bytes; the limit is ${MAX_STATE_BYTES} bytes` };
+    return {
+      ok: false,
+      error: `state value is ${bytes} bytes; the limit is ${MAX_STATE_BYTES} bytes`,
+    };
   }
   return { ok: true, json };
 }

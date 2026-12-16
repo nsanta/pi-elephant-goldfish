@@ -35,10 +35,22 @@ describe("dashboard-core", () => {
   }
 
   it("allows only loopback Host headers", () => {
-    for (const host of ["127.0.0.1", "127.0.0.1:8000", "localhost:1234", "[::1]:8000", "LOCALHOST"]) {
+    for (const host of [
+      "127.0.0.1",
+      "127.0.0.1:8000",
+      "localhost:1234",
+      "[::1]:8000",
+      "LOCALHOST",
+    ]) {
       expect(allowedHost(host), host).toBe(true);
     }
-    for (const host of [undefined, "", "evil.example", "127.0.0.1.evil.example", "localhost.evil"]) {
+    for (const host of [
+      undefined,
+      "",
+      "evil.example",
+      "127.0.0.1.evil.example",
+      "localhost.evil",
+    ]) {
       expect(allowedHost(host), String(host)).toBe(false);
     }
   });

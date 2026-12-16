@@ -31,7 +31,10 @@ function die(msg: string): never {
 }
 
 function job(args: string[]): string {
-  const res = spawnSync(join(FACTORY, "bin", "job"), args, { encoding: "utf8", maxBuffer: 1 << 30 });
+  const res = spawnSync(join(FACTORY, "bin", "job"), args, {
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+  });
   if (res.status !== 0) die((res.stderr ?? res.stdout ?? "").trim());
   return res.stdout;
 }
@@ -42,30 +45,44 @@ function main(argv: string[]): void {
   job(["sync", jobId]);
   const jobJson = JSON.parse(readFileSync(join(FACTORY, "jobs", jobId, "job.json"), "utf8"));
   const intake = jobJson.intake ?? die(`${jobId} has no intake.md`);
-  const risk = CONFIG.routing[intake.risk] ?? die(
-    `risk '${intake.risk}' isn't in config.json routing (${Object.keys(CONFIG.routing).join(", ")})`);
+  const risk =
+    CONFIG.routing[intake.risk] ??
+    die(
+      `risk '${intake.risk}' isn't in config.json routing (${Object.keys(CONFIG.routing).join(", ")})`,
+    );
   const reviewers: Record<string, string> = { ...risk };
   const off: string[] = [];
   for (const surface of intake.surfaces as string[]) {
     const extra = CONFIG.surface_reviewers[surface];
     if (extra === undefined) {
-      die(`surface '${surface}' isn't in config.json surface_reviewers (${Object.keys(CONFIG.surface_reviewers).join(", ")})`);
+      die(
+        `surface '${surface}' isn't in config.json surface_reviewers (${Object.keys(CONFIG.surface_reviewers).join(", ")})`,
+      );
     }
     // `{}` (or null): the surface is off in this project, the same row `job check` accepts.
-    if (extra === null || (typeof extra === "object" && !Array.isArray(extra) && Object.keys(extra).length === 0)) {
+    if (
+      extra === null ||
+      (typeof extra === "object" && !Array.isArray(extra) && Object.keys(extra).length === 0)
+    ) {
       off.push(surface);
       continue;
     }
     Object.assign(reviewers, extra);
   }
-  const spec: { reviewers: Record<string, string>; egm?: { review_personas: string[] } } = { reviewers };
+  const spec: { reviewers: Record<string, string>; egm?: { review_personas: string[] } } = {
+    reviewers,
+  };
   const lens: string[] = (JSON.parse(job(["egm-config"])).code_review ?? {})[intake.risk] ?? [];
   if (lens.length) {
     reviewers.goldfish = "egm";
     spec.egm = { review_personas: [...lens] };
   }
   job(["agents", jobId, JSON.stringify(spec)]);
-  console.log(`${jobId}: reviewers ${Object.entries(reviewers).map(([k, v]) => `${k} ${v}`).join(", ")}${off.length ? ` (${off.join(", ")} surface off in config.json)` : ""}`);
+  console.log(
+    `${jobId}: reviewers ${Object.entries(reviewers)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ")}${off.length ? ` (${off.join(", ")} surface off in config.json)` : ""}`,
+  );
 }
 
 main(process.argv.slice(2));

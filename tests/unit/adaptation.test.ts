@@ -94,7 +94,9 @@ describe("adaptation invariants", () => {
   it("every skills/*/SKILL.md mentions docs/pi.html", () => {
     for (const dir of skillDirs()) {
       const content = readFileSync(path.join(SKILLS_DIR, dir, "SKILL.md"), "utf8");
-      expect(content, `skills/${dir}/SKILL.md does not mention docs/pi.html`).toContain("docs/pi.html");
+      expect(content, `skills/${dir}/SKILL.md does not mention docs/pi.html`).toContain(
+        "docs/pi.html",
+      );
     }
   });
 

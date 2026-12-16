@@ -50,7 +50,8 @@ export function buildChildPrompt(options: BuildChildPromptOptions): string {
 /** Deterministic severity tally: count `Severity: <level>` markers in one report. */
 export function tallySeverities(text: string): { blocker: number; major: number; nit: number } {
   const tally = { blocker: 0, major: 0, nit: 0 };
-  const pattern = /^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?[ \t]*severity:[ \t]*(?:\*\*)?[ \t]*(blocker|major|nit)\b/gim;
+  const pattern =
+    /^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?[ \t]*severity:[ \t]*(?:\*\*)?[ \t]*(blocker|major|nit)\b/gim;
   for (const match of text.matchAll(pattern)) {
     const level = match[1]?.toLowerCase();
     if (level === "blocker" || level === "major" || level === "nit") {

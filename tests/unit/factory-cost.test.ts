@@ -97,7 +97,13 @@ describe("cost helpers", () => {
     mkdirSync(path.dirname(reportRun), { recursive: true });
     const user = (content: string) =>
       JSON.stringify({ type: "message", message: { role: "user", content } });
-    const assistant = (id: string, timestamp: string, total: number, provider = "nan", model = "glm") =>
+    const assistant = (
+      id: string,
+      timestamp: string,
+      total: number,
+      provider = "nan",
+      model = "glm",
+    ) =>
       JSON.stringify({
         type: "message",
         id,
@@ -106,7 +112,12 @@ describe("cost helpers", () => {
           role: "assistant",
           provider,
           model,
-          usage: { input: id === "m2" ? 40 : 100, cacheRead: id === "m2" ? 0 : 20, output: id === "m2" ? 5 : 10, cost: { total } },
+          usage: {
+            input: id === "m2" ? 40 : 100,
+            cacheRead: id === "m2" ? 0 : 20,
+            output: id === "m2" ? 5 : 10,
+            cost: { total },
+          },
         },
       });
     writeFileSync(

@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Strict TypeScript check (`npm run typecheck` / `tsconfig.json`), lint (`npm run lint` / `oxlint --deny-warnings` / `.oxlintrc.json`), a GitHub Actions `check` workflow, and `engines.node >=22.18.0`.
+- Strict TypeScript check (`npm run typecheck` / `tsconfig.json`), lint (`npm run lint` / `oxlint --deny-warnings` / `.oxlintrc.json`), formatting (`npm run format` / `npm run format:check` / `oxfmt` / `.oxfmtrc.json`), a GitHub Actions `check` workflow, and `engines.node >=22.18.0`.
 - Bootstrap worker write guard (`extensions/lib/bootstrap-guard.ts`): `write`/`edit` calls are confined to the target tree (symlink-aware, fails closed without a root flag).
 - Shared child-process runner (`extensions/lib/child-process.ts`) with bounded output capture (`child-stream.ts`), plus shared factory helpers (`factory/bin/lib/text.ts`, `models.ts`, `cost.ts`, `egm.ts`, `config.ts`, `format.ts`, `files.ts`, `reports.ts`) used by `job` and `gate`.
 

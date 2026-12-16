@@ -6,13 +6,14 @@
 # watch modes, no prompts, nothing that rewrites files.
 #
 # What this package has (package.json): unit tests, a strict TypeScript check,
-# a lint pass and content checks. There is no build step: pi loads the TypeScript
-# sources directly and `files` in package.json is what gets published.
+# a lint pass, a format check and content checks. There is no build step: pi
+# loads the TypeScript sources directly and `files` in package.json is what
+# gets published.
 set -euo pipefail
 
 # A fresh worktree has no node_modules/: install exactly what package-lock.json
-# pins (vitest, typescript). --prefer-offline uses the npm cache when it can,
-# so a machine with a warm cache passes without network.
+# pins (vitest, typescript, oxlint, oxfmt). --prefer-offline uses the npm cache
+# when it can, so a machine with a warm cache passes without network.
 npm ci --prefer-offline --no-audit --no-fund
 
 # Strict TypeScript check over extensions/, factory/bin/ and tests/ (tsc --noEmit).
@@ -20,6 +21,9 @@ npm run typecheck
 
 # Oxlint over the package with warnings treated as errors (.oxlintrc.json).
 npm run lint
+
+# Formatter check (.oxfmtrc.json); `npm run format` rewrites in place.
+npm run format:check
 
 # Unit tests: offline, deterministic, about a second. The extension modules
 # import host packages (typebox, @earendil-works/pi-*) from the installed pi

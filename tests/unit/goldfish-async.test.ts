@@ -212,7 +212,12 @@ describe("blocking summary (shared with the wake)", () => {
 
   it("a failed reviewer's detail falls back from error message to stderr tail to 'no stderr captured'", () => {
     const outcomes: ReviewerOutcome[] = [
-      outcome({ reviewer: "a", status: "error", errorMessage: "exited with code 1", stderrTail: "boom" }),
+      outcome({
+        reviewer: "a",
+        status: "error",
+        errorMessage: "exited with code 1",
+        stderrTail: "boom",
+      }),
       outcome({ reviewer: "b", status: "error", stderrTail: "only stderr\nsecond line" }),
       outcome({ reviewer: "c", status: "error" }),
     ];
@@ -230,7 +235,7 @@ describe("blocking summary (shared with the wake)", () => {
         reviewer: "b",
         status: "error",
         stderrTail: "429 Rate limit reached",
-        errorMessage: 'exited with code 1 (retried once after a rate limit; first attempt: 429)',
+        errorMessage: "exited with code 1 (retried once after a rate limit; first attempt: 429)",
         retried: true,
       }),
     ];
@@ -533,7 +538,9 @@ describe("async completion (registry + wake)", () => {
     expect(deps.wakes).toHaveLength(1);
     const wake = deps.wakes[0];
     expect(wake.content).toContain("Report could not be written: EACCES: permission denied.");
-    expect(wake.content).toContain("Reviewers: 2 ok, 1 failed. Findings tally: 1 Blocker, 1 Major, 1 Nit.");
+    expect(wake.content).toContain(
+      "Reviewers: 2 ok, 1 failed. Findings tally: 1 Blocker, 1 Major, 1 Nit.",
+    );
     expect(wake.content.split("\n")[0]).toBe(`Goldfish review ${HANDLE} finished.`);
     expect(wake.details.reportPath).toBeNull();
     expect(wake.details.reviewers).toHaveLength(3);

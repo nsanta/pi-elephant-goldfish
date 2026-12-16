@@ -49,7 +49,8 @@ function protectedChanges(worktree: string): string[] {
     const [status, ...paths] = line.split("\t");
     if (status.startsWith("A")) continue;
     const old = paths[0]; // for renames and copies, the original path
-    if ((CONFIG.protected_paths as string[]).some((pattern) => fnmatch(old, pattern))) hits.push(`${status[0]} ${old}`);
+    if ((CONFIG.protected_paths as string[]).some((pattern) => fnmatch(old, pattern)))
+      hits.push(`${status[0]} ${old}`);
   }
   return hits;
 }
@@ -57,7 +58,11 @@ function protectedChanges(worktree: string): string[] {
 function runChecks(worktree: string): { code: number; log: string; seconds: number } {
   const start = Date.now();
   const res = spawnSync("bash", [CHECKS], { cwd: worktree, encoding: "utf8", maxBuffer: 1 << 30 });
-  return { code: res.status ?? 1, log: (res.stdout ?? "") + (res.stderr ?? ""), seconds: Math.trunc((Date.now() - start) / 1000) };
+  return {
+    code: res.status ?? 1,
+    log: (res.stdout ?? "") + (res.stderr ?? ""),
+    seconds: Math.trunc((Date.now() - start) / 1000),
+  };
 }
 
 function loadJob(jobId: string): { round: number; worktree: string } {
@@ -84,12 +89,16 @@ function gate(jobId: string, merge: boolean): never {
     `Protected paths: ${protectedPaths.length ? "changed: " + protectedPaths.join(", ") : "none changed"}`,
     `Commit ${commit.slice(0, 7)}${merge ? `, synced with the latest ${CONFIG.base_branch} before merging` : ""}`,
   ];
-  writeFileSync(join(roundDir, `${name}.md`),
-    `GATE: ${verdict}\nCOMMIT: ${commit}\n\n## Summary\n${summary.map((s) => `- ${s}`).join("\n")}\n\n`
-    + `## Protected paths\n${protectedPaths.length ? protectedPaths.map((p) => `- ${p}`).join("\n") : "None changed."}`
-    + `\n\n## checks.sh\nExit ${code} in ${seconds}s. Last ${TAIL} lines of ${name}.log:\n\n\`\`\`\n${tail}\n\`\`\`\n`);
-  console.log(`GATE: ${verdict} (${jobId} round ${job.round}, checks.sh exit ${code} in ${seconds}s`
-    + `${protectedPaths.length ? `, protected paths changed: ${protectedPaths.join(", ")}` : ""})`);
+  writeFileSync(
+    join(roundDir, `${name}.md`),
+    `GATE: ${verdict}\nCOMMIT: ${commit}\n\n## Summary\n${summary.map((s) => `- ${s}`).join("\n")}\n\n` +
+      `## Protected paths\n${protectedPaths.length ? protectedPaths.map((p) => `- ${p}`).join("\n") : "None changed."}` +
+      `\n\n## checks.sh\nExit ${code} in ${seconds}s. Last ${TAIL} lines of ${name}.log:\n\n\`\`\`\n${tail}\n\`\`\`\n`,
+  );
+  console.log(
+    `GATE: ${verdict} (${jobId} round ${job.round}, checks.sh exit ${code} in ${seconds}s` +
+      `${protectedPaths.length ? `, protected paths changed: ${protectedPaths.join(", ")}` : ""})`,
+  );
   process.exit(verdict === "PASS" ? 0 : 1);
 }
 

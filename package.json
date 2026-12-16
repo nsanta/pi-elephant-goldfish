@@ -36,9 +36,12 @@
     "test:unit": "vitest run tests/unit",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "check:content": "node scripts/check-content.mjs"
   },
   "devDependencies": {
+    "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4"

@@ -47,8 +47,16 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  constants as FS, accessSync, existsSync, mkdirSync, readFileSync, readdirSync,
-  renameSync, statSync, unlinkSync, writeFileSync,
+  constants as FS,
+  accessSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve as resolvePath } from "node:path";
 import { fnmatch, repr, splitlines } from "./lib/text.ts";
@@ -75,20 +83,51 @@ import {
   tallyLine,
 } from "./lib/egm.ts";
 import {
-  ValueError, isSetting, parseModel, resolveInherit, unavailable, validModel,
+  ValueError,
+  isSetting,
+  parseModel,
+  resolveInherit,
+  unavailable,
+  validModel,
 } from "./lib/models.ts";
+import { type TokenCount, type Tokens, round2, scanCost, tokenTotal } from "./lib/cost.ts";
 import {
-  type TokenCount, type Tokens, round2, scanCost, tokenTotal,
-} from "./lib/cost.ts";
-import {
-  BASE, BASE_ROLES, BIN, CONFIG, CONTRACT_RE, FACTORY, FOOTER, GH_TIMEOUT, JOB_ID, JOBS, KIT,
-  LABELS, MARKER, PI_TIMEOUT, REPORT_STAGES, REPO, RUN_ROLES, STEP_NAMES, STEPS,
-  surfaceLabel, surfaceOff, type Job, type Row,
+  BASE,
+  BASE_ROLES,
+  BIN,
+  CONFIG,
+  CONTRACT_RE,
+  FACTORY,
+  FOOTER,
+  GH_TIMEOUT,
+  JOB_ID,
+  JOBS,
+  KIT,
+  LABELS,
+  MARKER,
+  PI_TIMEOUT,
+  REPORT_STAGES,
+  REPO,
+  RUN_ROLES,
+  STEP_NAMES,
+  STEPS,
+  surfaceLabel,
+  surfaceOff,
+  type Job,
+  type Row,
 } from "./lib/config.ts";
 import { esc, escapeRe, elapsed, money, now } from "./lib/format.ts";
 import { firstLine, header, section } from "./lib/files.ts";
 import {
-  alink, designContract, reportColumn, reportDue, reportFacts, reportHtml, reportStatus, skeleton, table,
+  alink,
+  designContract,
+  reportColumn,
+  reportDue,
+  reportFacts,
+  reportHtml,
+  reportStatus,
+  skeleton,
+  table,
 } from "./lib/reports.ts";
 
 class Refused extends Error {}
@@ -117,14 +156,29 @@ function die(msg: string): never {
   process.exit(1);
 }
 
-interface Result { status: number | null; stdout: string; stderr: string }
+interface Result {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
 
 /** subprocess.run(cmd, capture_output=True, text=True): the output normalised to \n as Python's text mode does. */
 function run(cmd: string[], cwd: string = REPO, check = true): Result {
-  const res = spawnSync(cmd[0], cmd.slice(1), { cwd, encoding: "utf8", maxBuffer: 1 << 30, input: "" });
-  const out: Result = { status: res.status, stdout: (res.stdout ?? "").replace(/\r\n?/g, "\n"), stderr: (res.stderr ?? "").replace(/\r\n?/g, "\n") };
+  const res = spawnSync(cmd[0], cmd.slice(1), {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+    input: "",
+  });
+  const out: Result = {
+    status: res.status,
+    stdout: (res.stdout ?? "").replace(/\r\n?/g, "\n"),
+    stderr: (res.stderr ?? "").replace(/\r\n?/g, "\n"),
+  };
   if (check && res.status !== 0) {
-    throw new Refused(`\`${cmd.join(" ")}\` failed: ${((res.stderr || res.stdout) || (res.error ? String(res.error.message) : "")).trim()}`);
+    throw new Refused(
+      `\`${cmd.join(" ")}\` failed: ${(res.stderr || res.stdout || (res.error ? String(res.error.message) : "")).trim()}`,
+    );
   }
   return out;
 }
@@ -254,7 +308,10 @@ function save(job: Job): void {
 
 function allJobs(): Job[] {
   if (!existsSync(JOBS)) return [];
-  return readdirSync(JOBS).sort().filter((name) => JOB_ID.test(name) && existsSync(join(JOBS, name, "job.json"))).map((name) => load(name));
+  return readdirSync(JOBS)
+    .sort()
+    .filter((name) => JOB_ID.test(name) && existsSync(join(JOBS, name, "job.json")))
+    .map((name) => load(name));
 }
 
 /** Jobs holding a concurrency slot: every job not finished or waiting. */
@@ -267,8 +324,13 @@ function require_(cond: unknown, msg: string): asserts cond {
 }
 
 function requireSlot(jobId: string | null): void {
-  const busy = running(allJobs()).filter((j) => j.id !== jobId).map((j) => j.id);
-  require_(busy.length < CONCURRENCY, `concurrency ${CONCURRENCY} reached; running: ${busy.join(", ")}`);
+  const busy = running(allJobs())
+    .filter((j) => j.id !== jobId)
+    .map((j) => j.id);
+  require_(
+    busy.length < CONCURRENCY,
+    `concurrency ${CONCURRENCY} reached; running: ${busy.join(", ")}`,
+  );
 }
 
 function resolve(arg: string): Job {
@@ -291,11 +353,19 @@ function reviewers(job: Job): string[] {
 // ---- Issue → issue.md ------------------------------------------------------
 
 function quote(text: string): string {
-  return splitlines(text.trim() || "(empty)").map((line) => "> " + line).join("\n");
+  return splitlines(text.trim() || "(empty)")
+    .map((line) => "> " + line)
+    .join("\n");
 }
 
 function fetchIssue(number: number | string): any {
-  return ghJson("issue", "view", String(number), "--json", "number,title,body,author,labels,state,url,comments");
+  return ghJson(
+    "issue",
+    "view",
+    String(number),
+    "--json",
+    "number,title,body,author,labels,state,url,comments",
+  );
 }
 
 function writeIssueMd(job: Job): any {
@@ -336,7 +406,10 @@ function repliedSinceQuestion(issue: any): boolean {
     if (c.body.startsWith(MARKER)) {
       lastFactory = c.createdAt;
       replied = false;
-    } else if (lastFactory && (c.author.login === issue.author.login || c.author.login === operator())) {
+    } else if (
+      lastFactory &&
+      (c.author.login === issue.author.login || c.author.login === operator())
+    ) {
       replied = true;
     }
   }
@@ -347,7 +420,12 @@ function comment(kind: string, number: number, body: string): void {
   gh(kind, "comment", String(number), "--body", `${MARKER}\n${body}`);
 }
 
-function label(kind: string, number: number, add: string | null = null, remove: string | null = null): void {
+function label(
+  kind: string,
+  number: number,
+  add: string | null = null,
+  remove: string | null = null,
+): void {
   const args = [kind, "edit", String(number)];
   if (add) args.push("--add-label", add);
   if (remove) args.push("--remove-label", remove);
@@ -361,7 +439,10 @@ function label(kind: string, number: number, add: string | null = null, remove: 
  * case-insensitive up to optional trailing `#`s, and nothing else -- up to the next level-2
  * heading or the end. A heading on the body's last line is a section too, an empty one. */
 function issueSection(body: string, heading: string): string | null {
-  const m = new RegExp(`^ {0,3}## ${escapeRe(heading)}(?:[ \\t]+#+)?[ \\t]*(?:\\r?\\n|(?![\\s\\S]))([\\s\\S]*?)(?=^ {0,3}## |(?![\\s\\S]))`, "im").exec(body);
+  const m = new RegExp(
+    `^ {0,3}## ${escapeRe(heading)}(?:[ \\t]+#+)?[ \\t]*(?:\\r?\\n|(?![\\s\\S]))([\\s\\S]*?)(?=^ {0,3}## |(?![\\s\\S]))`,
+    "im",
+  ).exec(body);
   return m ? m[1] : null;
 }
 
@@ -382,15 +463,20 @@ function task(line: string): string | null {
  * first, `job create` refuses on any. */
 function issueProblems(issue: any): string[] {
   const problems: string[] = [];
-  if (!issue.labels.some((l: any) => l.name === LABELS.queue)) problems.push(`#${issue.number} isn't labeled ${LABELS.queue}`);
+  if (!issue.labels.some((l: any) => l.name === LABELS.queue))
+    problems.push(`#${issue.number} isn't labeled ${LABELS.queue}`);
   const last = issue.title.trim().at(-1);
-  if ([".", "!", "?"].includes(last)) problems.push(`the title ends with '${last}'; drop the trailing punctuation`);
+  if ([".", "!", "?"].includes(last))
+    problems.push(`the title ends with '${last}'; drop the trailing punctuation`);
   const body = issue.body || "";
   const done = issueSection(body, "Done when");
-  if (done === null || !splitlines(done).some((line) => task(line) !== null)) problems.push("no ## Done when checklist");
+  if (done === null || !splitlines(done).some((line) => task(line) !== null))
+    problems.push("no ## Done when checklist");
   const phases = issueSection(body, "Phases");
   if (phases !== null) {
-    const items = splitlines(phases).map(task).filter((t): t is string => t !== null);
+    const items = splitlines(phases)
+      .map(task)
+      .filter((t): t is string => t !== null);
     const shaped = items.map((t) => /^Phase (\d+) — (.+)$/.exec(t));
     if (!items.length || shaped.some((m) => m === null || !m[2].trim())) {
       problems.push("## Phases isn't a list of `- [ ] Phase N — title` lines");
@@ -405,7 +491,9 @@ function issueProblems(issue: any): string[] {
     const name = /docs\/designs\/(.*?)\.md/.exec(body)?.[1];
     if (!name || !/^[A-Za-z0-9._-]+$/.test(name) || name.includes("..")) {
       problems.push("Design-level: yes names no docs/designs/<name>.md record");
-    } else if (run(["git", "show", `origin/${BASE}:docs/designs/${name}.md`], REPO, false).status !== 0) {
+    } else if (
+      run(["git", "show", `origin/${BASE}:docs/designs/${name}.md`], REPO, false).status !== 0
+    ) {
       problems.push(`docs/designs/${name}.md isn't on origin/${BASE}`);
     }
   }
@@ -431,7 +519,8 @@ function settingPath(step: string, tier: string | null = null): string[] | null 
 function readSetting(step: string, tier: string | null = null): any {
   let node: any = CONFIG;
   for (const key of settingPath(step, tier) ?? []) {
-    if (node === null || typeof node !== "object" || Array.isArray(node) || !(key in node)) return null;
+    if (node === null || typeof node !== "object" || Array.isArray(node) || !(key in node))
+      return null;
     node = node[key];
   }
   return node;
@@ -441,7 +530,8 @@ function readSetting(step: string, tier: string | null = null): any {
 function allSettings(): Array<[string, string | null, any]> {
   const out: Array<[string, string | null, any]> = [];
   for (const [step, , path] of STEPS) {
-    for (const tier of path.includes("<tier>") ? TIERS : [null]) out.push([step, tier, readSetting(step, tier)]);
+    for (const tier of path.includes("<tier>") ? TIERS : [null])
+      out.push([step, tier, readSetting(step, tier)]);
   }
   return out;
 }
@@ -467,13 +557,27 @@ function stepOff(step: string): boolean {
 function liveModels(search: string | null = null): [string[] | null, string | null] {
   const piBin = process.env.FACTORY_PI ?? "pi";
   if (!piBin) return [null, "the live check is off (FACTORY_PI is empty)"];
-  const res = spawnSync(piBin, ["--list-models", ...(search ? [search] : [])],
-    { cwd: REPO, encoding: "utf8", maxBuffer: 1 << 30, timeout: PI_TIMEOUT * 1000, stdio: ["ignore", "pipe", "pipe"] });
+  const res = spawnSync(piBin, ["--list-models", ...(search ? [search] : [])], {
+    cwd: REPO,
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+    timeout: PI_TIMEOUT * 1000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   if (res.error) {
-    return [null, (res.error as { code?: string }).code === "ETIMEDOUT" ? `pi --list-models timed out after ${PI_TIMEOUT}s` : "pi not found on PATH; set FACTORY_PI=/path/to/pi"];
+    return [
+      null,
+      (res.error as { code?: string }).code === "ETIMEDOUT"
+        ? `pi --list-models timed out after ${PI_TIMEOUT}s`
+        : "pi not found on PATH; set FACTORY_PI=/path/to/pi",
+    ];
   }
   if (res.status !== 0) {
-    const why = ((res.stderr || res.stdout) ?? "").replace(/\r\n?/g, "\n").trim().split("\n").filter((l) => l);
+    const why = ((res.stderr || res.stdout) ?? "")
+      .replace(/\r\n?/g, "\n")
+      .trim()
+      .split("\n")
+      .filter((l) => l);
     return [null, `pi --list-models exited ${res.status}${why.length ? ": " + why[0] : ""}`];
   }
   let rows: string[] | null = null;
@@ -492,11 +596,19 @@ function liveModels(search: string | null = null): [string[] | null, string | nu
   return [rows.sort(), null];
 }
 
-
 function printTable(rows: Row[][]): void {
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => [...String(r[i])].length)));
   for (const r of rows) {
-    console.log(r.map((c, i) => [...String(c)].length < widths[i] ? String(c) + " ".repeat(widths[i] - [...String(c)].length) : String(c)).join("  ").trimEnd());
+    console.log(
+      r
+        .map((c, i) =>
+          [...String(c)].length < widths[i]
+            ? String(c) + " ".repeat(widths[i] - [...String(c)].length)
+            : String(c),
+        )
+        .join("  ")
+        .trimEnd(),
+    );
   }
 }
 
@@ -504,32 +616,50 @@ function printTable(rows: Row[][]): void {
  * every setting exists and parses. */
 function modelProblems(): string[] {
   const problems: string[] = [];
-  const groups = ["models", "routing", "surface_reviewers"].map((k) => [k, CONFIG[k] ?? {}] as [string, any]);
+  const groups = ["models", "routing", "surface_reviewers"].map(
+    (k) => [k, CONFIG[k] ?? {}] as [string, any],
+  );
   for (const [name, group] of groups) {
-    if (group === null || typeof group !== "object" || Array.isArray(group)) problems.push(`config.json ${name} must be an object`);
+    if (group === null || typeof group !== "object" || Array.isArray(group))
+      problems.push(`config.json ${name} must be an object`);
   }
   const models = groups[0][1] ?? {};
   const routing = groups[1][1] ?? {};
   const surfaces = groups[2][1] ?? {};
   const known = STEPS.filter(([, , path]) => path[0] === "models").map(([s]) => s);
   for (const key of Object.keys(models)) {
-    if (!known.includes(key)) problems.push(`config.json models.${key} isn't a step (one of: ${known.join(", ")})`);
+    if (!known.includes(key))
+      problems.push(`config.json models.${key} isn't a step (one of: ${known.join(", ")})`);
   }
   for (const [tier, row] of Object.entries(routing) as Array<[string, any]>) {
-    if (!TIERS.includes(tier)) problems.push(`config.json routing.${tier} isn't a risk tier (one of: ${TIERS.join(", ")})`);
+    if (!TIERS.includes(tier))
+      problems.push(`config.json routing.${tier} isn't a risk tier (one of: ${TIERS.join(", ")})`);
     else if (row !== null && typeof row === "object") {
       for (const key of Object.keys(row)) {
-        if (key !== "code") problems.push(`config.json routing.${tier}.${key} isn't a reviewer step (one of: code)`);
+        if (key !== "code")
+          problems.push(`config.json routing.${tier}.${key} isn't a reviewer step (one of: code)`);
       }
     }
   }
-  const knownSurfaces = [...new Set(STEPS.filter(([, , path]) => path[0] === "surface_reviewers").map(([, , path]) => path[1]))];
+  const knownSurfaces = [
+    ...new Set(
+      STEPS.filter(([, , path]) => path[0] === "surface_reviewers").map(([, , path]) => path[1]),
+    ),
+  ];
   for (const [surface, row] of Object.entries(surfaces) as Array<[string, any]>) {
-    const steps = STEPS.filter(([, , path]) => path[0] === "surface_reviewers" && path[1] === surface).map(([s]) => s);
-    if (!steps.length) problems.push(`config.json surface_reviewers.${surface} isn't a surface (one of: ${knownSurfaces.join(", ")})`);
+    const steps = STEPS.filter(
+      ([, , path]) => path[0] === "surface_reviewers" && path[1] === surface,
+    ).map(([s]) => s);
+    if (!steps.length)
+      problems.push(
+        `config.json surface_reviewers.${surface} isn't a surface (one of: ${knownSurfaces.join(", ")})`,
+      );
     else if (row !== null && typeof row === "object") {
       for (const key of Object.keys(row)) {
-        if (!steps.includes(key)) problems.push(`config.json surface_reviewers.${surface}.${key} isn't a reviewer step (one of: ${steps.join(", ")})`);
+        if (!steps.includes(key))
+          problems.push(
+            `config.json surface_reviewers.${surface}.${key} isn't a reviewer step (one of: ${steps.join(", ")})`,
+          );
       }
     }
   }
@@ -537,13 +667,19 @@ function modelProblems(): string[] {
     const path = settingPath(step, tier)!;
     const dotted = path.join(".");
     if (value === null || value === undefined) {
-      if (step === "code") problems.push(`config.json ${dotted.split(".").slice(0, -1).join(".")} has no code reviewer`);
+      if (step === "code")
+        problems.push(
+          `config.json ${dotted.split(".").slice(0, -1).join(".")} has no code reviewer`,
+        );
       else if (step === "drift" || step === "forger") {
         // optional: without it the drift-reporter, or the forger, runs on the session's model
       } else if (stepOff(step)) {
         // the project turned this surface off (`surface_reviewers.<surface>` is `{}`): no reviewer exists for it
       } else if (BASE_ROLES.includes(step)) problems.push(`config.json models has no ${step}`);
-      else problems.push(`config.json ${dotted.split(".").slice(0, -1).join(".")} has no ${step} reviewer`);
+      else
+        problems.push(
+          `config.json ${dotted.split(".").slice(0, -1).join(".")} has no ${step} reviewer`,
+        );
     } else if (!isSetting(value)) {
       problems.push(`config.json ${dotted}: ${repr(value)} isn't inherit or provider/id`);
     }
@@ -559,7 +695,9 @@ function liveProblems(available: string[]): string[] {
     const [provider, modelId] = parseModel(value);
     if (!available.includes(`${provider}/${modelId}`)) {
       const [why, near] = unavailable(value, available);
-      problems.push(`config.json ${settingPath(step, tier)!.join(".")}: ${repr(value)} isn't available in pi (${why}); closest: ${near}`);
+      problems.push(
+        `config.json ${settingPath(step, tier)!.join(".")}: ${repr(value)} isn't available in pi (${why}); closest: ${near}`,
+      );
     }
   }
   return problems;
@@ -600,14 +738,18 @@ function sync(job: Job): [Job, TokenCount] {
       decision: h.DECISION ?? null,
       rescoped: h.RESCOPED === "yes",
       risk: h.RISK ?? null,
-      spec_review: h["SPEC REVIEW"] === "full" || h["SPEC REVIEW"] === "lean" ? h["SPEC REVIEW"] : null,
-      surfaces: (h.SURFACES ?? "").split(",").map((s) => s.trim()).filter((s) => s && s !== "none"),
+      spec_review:
+        h["SPEC REVIEW"] === "full" || h["SPEC REVIEW"] === "lean" ? h["SPEC REVIEW"] : null,
+      surfaces: (h.SURFACES ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s && s !== "none"),
     };
   }
   if (job.round) {
     const rd = roundDir(job);
     const checks = join(rd, "checks.md");
-    job.gate = existsSync(checks) ? header(checks).GATE ?? null : null;
+    job.gate = existsSync(checks) ? (header(checks).GATE ?? null) : null;
     if (["review", "approve", "merging", "merged", "needs-human"].includes(job.stage)) {
       job.reviews = {};
       for (const r of reviewers(job)) {
@@ -651,7 +793,10 @@ function egmSync(job: Job): Record<string, any> {
   const d = jobDir(job.id);
   const passes = passFiles(job).map((p) => {
     const parsed = parseReport(readFileSync(p, "utf8"));
-    return { file: `egm/${basename(p)}`, ...(parsed ?? { tally: null, reviewers: [], failed: [] }) };
+    return {
+      file: `egm/${basename(p)}`,
+      ...(parsed ?? { tally: null, reviewers: [], failed: [] }),
+    };
   });
   const spec: Record<string, any> = { passes, resolve: null, step: "off" };
   if (specPassOff(job) === null) {
@@ -676,7 +821,11 @@ function egmSync(job: Job): Record<string, any> {
     const p = join(d, `round-${n}`, "review-goldfish.md");
     if (existsSync(p)) {
       const m = /^VERDICT:\s*(PASS|CHANGES)$/.exec(firstLine(p) ?? "");
-      reviews[String(n)] = { verdict: m ? m[1] : "invalid", goldfish: header(p).GOLDFISH ?? null, ...(parseReport(readFileSync(p, "utf8")) ?? { tally: null }) };
+      reviews[String(n)] = {
+        verdict: m ? m[1] : "invalid",
+        goldfish: header(p).GOLDFISH ?? null,
+        ...(parseReport(readFileSync(p, "utf8")) ?? { tally: null }),
+      };
     }
   }
   egm.review = reviews;
@@ -702,7 +851,9 @@ function checkReviewsDone(job: Job): void {
   const rd = roundDir(job);
   const missing = reviewers(job).filter((r) => !existsSync(join(rd, `review-${r}.md`)));
   require_(!missing.length, `round ${job.round} is missing reviews from: ${missing.join(", ")}`);
-  const bad = Object.entries<string>(job.reviews).filter(([, v]) => v !== "PASS" && v !== "CHANGES").map(([r]) => r);
+  const bad = Object.entries<string>(job.reviews)
+    .filter(([, v]) => v !== "PASS" && v !== "CHANGES")
+    .map(([r]) => r);
   require_(!bad.length, bad.length ? `first line isn't a verdict in review-${bad[0]}.md` : "");
 }
 
@@ -715,18 +866,27 @@ function nextRound(job: Job): void {
 
 function advance(job: Job, stage: string): Job {
   const old = job.stage;
-  require_((TRANSITIONS[old] ?? new Set()).has(stage) || (stage === "merged" && !TERMINAL.has(old)),
-    `${job.id}: ${old} → ${stage} is not a legal transition`);
+  require_(
+    (TRANSITIONS[old] ?? new Set()).has(stage) || (stage === "merged" && !TERMINAL.has(old)),
+    `${job.id}: ${old} → ${stage} is not a legal transition`,
+  );
   const d = jobDir(job.id);
-  const decision = existsSync(join(d, "intake.md")) ? header(join(d, "intake.md")).DECISION ?? null : null;
-  const intakeBody = () => readFileSync(join(d, "intake.md"), "utf8").split("\n\n").slice(1).join("\n\n").trim();
+  const decision = existsSync(join(d, "intake.md"))
+    ? (header(join(d, "intake.md")).DECISION ?? null)
+    : null;
+  const intakeBody = () =>
+    readFileSync(join(d, "intake.md"), "utf8").split("\n\n").slice(1).join("\n\n").trim();
 
   if (stage === "merged") {
     require_(job.pr && prState(job) === "MERGED", "the PR isn't merged");
     if (old === "needs-human") label("issue", job.issue, null, LABELS.needs_human);
   } else if (stage === "rejected" && WAITING.has(old)) {
     require_(existsSync(join(d, "rejection.md")), "use `job reject` to reject a waiting job");
-    const reason = readFileSync(join(d, "rejection.md"), "utf8").split("\n").slice(1).join("\n").trim();
+    const reason = readFileSync(join(d, "rejection.md"), "utf8")
+      .split("\n")
+      .slice(1)
+      .join("\n")
+      .trim();
     comment("issue", job.issue, `### Factory: rejected\n\n${reason}`);
     const waiting = old === "needs-info" ? LABELS.needs_info : LABELS.needs_human;
     label("issue", job.issue, null, `${LABELS.queue},${waiting}`);
@@ -735,7 +895,9 @@ function advance(job: Job, stage: string): Job {
       run(["git", "push", "origin", "--delete", job.branch], REPO, false);
     }
   } else if (old === "intake") {
-    const want = ({ "needs-info": "NEEDS-INFO", rejected: "REJECT", spec: "ACCEPT" } as Record<string, string>)[stage];
+    const want = (
+      { "needs-info": "NEEDS-INFO", rejected: "REJECT", spec: "ACCEPT" } as Record<string, string>
+    )[stage];
     require_(decision === want, `intake.md says DECISION: ${decision}, not ${want}`);
     let title = `### Factory intake: ${decision}`;
     if (stage === "spec") {
@@ -760,56 +922,101 @@ function advance(job: Job, stage: string): Job {
   } else if (old === "spec") {
     require_(existsSync(join(d, "spec.md")), "spec.md doesn't exist");
     const step = (job.egm?.spec ?? {}).step ?? "off";
-    require_(["off", "skipped", "done"].includes(step), `spec review is at step ${step}: finish it first (skills/factory/SKILL.md, spec)`);
+    require_(
+      ["off", "skipped", "done"].includes(step),
+      `spec review is at step ${step}: finish it first (skills/factory/SKILL.md, spec)`,
+    );
     nextRound(job);
   } else if (old === "build" && stage === "gate") {
     const status = firstLine(join(d, "build.md"));
     require_(status === "STATUS: READY", `build.md starts with ${repr(status)}, not STATUS: READY`);
-    require_(!git(job, ["status", "--porcelain"]).stdout.trim(), "the worktree has uncommitted changes");
-    require_(Number(git(job, ["rev-list", "--count", `origin/${BASE}..HEAD`]).stdout.trim()) > 0, `${job.branch} has no commits on top of origin/${BASE}`);
+    require_(
+      !git(job, ["status", "--porcelain"]).stdout.trim(),
+      "the worktree has uncommitted changes",
+    );
+    require_(
+      Number(git(job, ["rev-list", "--count", `origin/${BASE}..HEAD`]).stdout.trim()) > 0,
+      `${job.branch} has no commits on top of origin/${BASE}`,
+    );
     git(job, ["fetch", "origin", job.branch], false);
     const head = git(job, ["rev-parse", "HEAD"]).stdout.trim();
     const res = git(job, ["rev-parse", `origin/${job.branch}`], false);
     const remote = res.status === 0 ? res.stdout.trim() : "";
-    require_(head === remote, `${job.branch} isn't pushed: local ${head.slice(0, 7)}, origin ${remote.slice(0, 7) || "missing"}`);
+    require_(
+      head === remote,
+      `${job.branch} isn't pushed: local ${head.slice(0, 7)}, origin ${remote.slice(0, 7) || "missing"}`,
+    );
     if (!job.pr) {
-      const prs = ghJson("pr", "list", "--head", job.branch, "--state", "open", "--json", "number,url");
+      const prs = ghJson(
+        "pr",
+        "list",
+        "--head",
+        job.branch,
+        "--state",
+        "open",
+        "--json",
+        "number,url",
+      );
       require_(prs.length === 1, `expected one open PR from ${job.branch}, found ${prs.length}`);
       [job.pr, job.pr_url] = [prs[0].number, prs[0].url];
     }
-  } else if (old === "build") { // → needs-human
+  } else if (old === "build") {
+    // → needs-human
     const status = firstLine(join(d, "build.md"));
-    require_(status === "STATUS: BLOCKED", `build.md starts with ${repr(status)}, not STATUS: BLOCKED`);
-    escalate(job, `The builder is blocked:\n\n${section(join(d, "build.md"), "Blocked") ?? "(no Blocked section)"}`);
+    require_(
+      status === "STATUS: BLOCKED",
+      `build.md starts with ${repr(status)}, not STATUS: BLOCKED`,
+    );
+    escalate(
+      job,
+      `The builder is blocked:\n\n${section(join(d, "build.md"), "Blocked") ?? "(no Blocked section)"}`,
+    );
   } else if (old === "gate") {
     const checks = join(roundDir(job), "checks.md");
     require_(existsSync(checks), `run the gate first: factory/bin/gate ${job.id}`);
     const h = header(checks);
-    require_(h.COMMIT === git(job, ["rev-parse", "HEAD"]).stdout.trim(), "checks.md was written for another commit; run the gate again");
+    require_(
+      h.COMMIT === git(job, ["rev-parse", "HEAD"]).stdout.trim(),
+      "checks.md was written for another commit; run the gate again",
+    );
     if (stage === "review") {
       require_(h.GATE === "PASS", "the gate didn't pass");
       job.reviews = Object.fromEntries(reviewers(job).map((r) => [r, "pending"]));
     } else {
       require_(h.GATE === "FAIL", "the gate passed");
       const last = job.round >= job.round_limit;
-      require_(last === (stage === "needs-human"), `round ${job.round} of ${job.round_limit}: go to ${last ? "needs-human" : "build"}`);
+      require_(
+        last === (stage === "needs-human"),
+        `round ${job.round} of ${job.round_limit}: go to ${last ? "needs-human" : "build"}`,
+      );
       if (last) {
-        escalate(job, `The gate failed in round ${job.round}, the last allowed round. See round-${job.round}/checks.md.`);
+        escalate(
+          job,
+          `The gate failed in round ${job.round}, the last allowed round. See round-${job.round}/checks.md.`,
+        );
       } else {
         nextRound(job);
       }
     }
   } else if (old === "review") {
     checkReviewsDone(job);
-    const changes = Object.entries<string>(job.reviews).filter(([, v]) => v === "CHANGES").map(([r]) => r);
+    const changes = Object.entries<string>(job.reviews)
+      .filter(([, v]) => v === "CHANGES")
+      .map(([r]) => r);
     if (stage === "approve") {
       require_(!changes.length, `reviews want CHANGES: ${changes.join(", ")}`);
     } else {
       require_(changes.length, "every review passed");
       const last = job.round >= job.round_limit;
-      require_(last === (stage === "needs-human"), `round ${job.round} of ${job.round_limit}: go to ${last ? "needs-human" : "build"}`);
+      require_(
+        last === (stage === "needs-human"),
+        `round ${job.round} of ${job.round_limit}: go to ${last ? "needs-human" : "build"}`,
+      );
       if (last) {
-        escalate(job, `Review rounds exhausted. Outstanding CHANGES in round-${job.round}/ from: ${changes.join(", ")}.`);
+        escalate(
+          job,
+          `Review rounds exhausted. Outstanding CHANGES in round-${job.round}/ from: ${changes.join(", ")}.`,
+        );
       } else {
         nextRound(job);
       }
@@ -819,9 +1026,14 @@ function advance(job: Job, stage: string): Job {
     const line = firstLine(join(d, "decision.md"));
     require_(line === want, `decision.md starts with ${repr(line)}, not ${want}`);
   } else if (old === "needs-human") {
-    const feedback = readdirSync(d).filter((n) => /^feedback-.*\.md$/.test(n)).sort();
-    require_(feedback.length && statSync(join(d, feedback.at(-1)!)).mtimeMs > statSync(join(d, "decision.md")).mtimeMs,
-      "use `job feedback` to send a job back to the builder");
+    const feedback = readdirSync(d)
+      .filter((n) => /^feedback-.*\.md$/.test(n))
+      .sort();
+    require_(
+      feedback.length &&
+        statSync(join(d, feedback.at(-1)!)).mtimeMs > statSync(join(d, "decision.md")).mtimeMs,
+      "use `job feedback` to send a job back to the builder",
+    );
     job.round_limit = job.round + CONFIG.max_rounds;
     nextRound(job);
     label("issue", job.issue, null, LABELS.needs_human);
@@ -830,7 +1042,8 @@ function advance(job: Job, stage: string): Job {
   if (stage === "needs-human") {
     const body = `### Factory: needs a human\n\n${readFileSync(join(d, "decision.md"), "utf8").split("\n").slice(1).join("\n").trim()}`;
     if (job.pr) {
-      if (ghJson("pr", "view", String(job.pr), "--json", "isDraft").isDraft) gh("pr", "ready", String(job.pr));
+      if (ghJson("pr", "view", String(job.pr), "--json", "isDraft").isDraft)
+        gh("pr", "ready", String(job.pr));
       comment("pr", job.pr, body);
     } else {
       comment("issue", job.issue, body);
@@ -852,20 +1065,32 @@ function advance(job: Job, stage: string): Job {
 // ---- Commands --------------------------------------------------------------
 
 function slugify(title: string): string {
-  const words = title.toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 4) ?? [];
+  const words =
+    title
+      .toLowerCase()
+      .match(/[a-z0-9]+/g)
+      ?.slice(0, 4) ?? [];
   return words.join("-") || "issue";
 }
 
 /** Every role with its model from config.json; the reviewers join after routing. */
 function baseAgents(): Record<string, any> {
   const m = CONFIG.models;
-  return { intake: m.intake, spec: m.spec, builder: m.builder, approver: m.approver,
-    drift: m.drift ?? "inherit", forger: m.forger ?? "inherit", reviewers: {} };
+  return {
+    intake: m.intake,
+    spec: m.spec,
+    builder: m.builder,
+    approver: m.approver,
+    drift: m.drift ?? "inherit",
+    forger: m.forger ?? "inherit",
+    reviewers: {},
+  };
 }
 
 function cmdCreate(number: string): void {
   const existing = allJobs().filter((j) => j.issue === Number(number));
-  if (existing.length) die(`issue #${number} already has job ${existing[0].id} (${existing[0].stage})`);
+  if (existing.length)
+    die(`issue #${number} already has job ${existing[0].id} (${existing[0].stage})`);
   try {
     requireSlot(null);
   } catch (e) {
@@ -876,7 +1101,14 @@ function cmdCreate(number: string): void {
   if (issue.state !== "OPEN") die(`issue #${number} is ${String(issue.state).toLowerCase()}`);
   const problems = issueProblems(issue);
   if (problems.length) {
-    die([`issue #${number} fails the issue contract`, ...problems.map((p) => `issue: ${p}`), "", `fix: /factory issue fix ${number}, or edit the issue on GitHub`].join("\n"));
+    die(
+      [
+        `issue #${number} fails the issue contract`,
+        ...problems.map((p) => `issue: ${p}`),
+        "",
+        `fix: /factory issue fix ${number}, or edit the issue on GitHub`,
+      ].join("\n"),
+    );
   }
   // The spec pass label the issue carries, if the project configures the two: one or none, and refused
   // before any folder is written when it carries both.
@@ -884,21 +1116,42 @@ function cmdCreate(number: string): void {
     const name = (LABELS ?? {})[mode];
     return typeof name === "string" && issue.labels.some((l: any) => l.name === name);
   });
-  if (specLabels.length === 2) die(`issue #${number} carries both ${LABELS.lean} and ${LABELS.full}: the spec Goldfish pass is lean or full, never both`);
+  if (specLabels.length === 2)
+    die(
+      `issue #${number} carries both ${LABELS.lean} and ${LABELS.full}: the spec Goldfish pass is lean or full, never both`,
+    );
   mkdirSync(JOBS, { recursive: true });
-  const numbers = readdirSync(JOBS).filter((name) => /^\d{3}/.test(name)).map((name) => Number(name.split("-")[0]));
+  const numbers = readdirSync(JOBS)
+    .filter((name) => /^\d{3}/.test(name))
+    .map((name) => Number(name.split("-")[0]));
   const jobId = `${String(Math.max(0, ...numbers) + 1).padStart(3, "0")}-${slugify(issue.title)}`;
   mkdirSync(jobDir(jobId));
   const job: Job = {
-    id: jobId, issue: issue.number, title: issue.title, issue_url: issue.url,
-    pr: null, pr_url: null,
+    id: jobId,
+    issue: issue.number,
+    title: issue.title,
+    issue_url: issue.url,
+    pr: null,
+    pr_url: null,
     branch: `factory/${jobId}`,
     worktree: join(REPO, ".worktrees", jobId),
-    stage: "intake", round: 0, round_limit: CONFIG.max_rounds,
+    stage: "intake",
+    round: 0,
+    round_limit: CONFIG.max_rounds,
     spec_review_label: specLabels[0] ?? null,
-    intake: null, agents: baseAgents(), runs: {}, spawned: {}, gate: null, reviews: {},
-    egm: {}, cost_usd: 0, model_spend: {}, report_cost_usd: 0, report: null,
-    started: now(), ended: null,
+    intake: null,
+    agents: baseAgents(),
+    runs: {},
+    spawned: {},
+    gate: null,
+    reviews: {},
+    egm: {},
+    cost_usd: 0,
+    model_spend: {},
+    report_cost_usd: 0,
+    report: null,
+    started: now(),
+    ended: null,
   };
   writeIssueMd(job);
   save(job);
@@ -924,11 +1177,26 @@ function cmdQueue(): void {
   const jobs = new Map<number, Job>(allJobs().map((j) => [j.issue as number, j]));
   // A job is done once its PR is merged on GitHub, which also closes the issue.
   for (const j of jobs.values()) {
-    if (!TERMINAL.has(j.stage) && j.pr && prState(j) === "MERGED") save(advance(sync(j)[0], "merged"));
+    if (!TERMINAL.has(j.stage) && j.pr && prState(j) === "MERGED")
+      save(advance(sync(j)[0], "merged"));
   }
-  const issues = ghJson("issue", "list", "--label", LABELS.queue, "--state", "open", "--limit", "200", "--json", "number,title,body,labels");
+  const issues = ghJson(
+    "issue",
+    "list",
+    "--label",
+    LABELS.queue,
+    "--state",
+    "open",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,body,labels",
+  );
   const openNumbers = new Set<number>(issues.map((i: any) => i.number));
-  const runningRows: Row[][] = [], repliedRows: Row[][] = [], newRows: Row[][] = [], otherRows: Row[][] = [];
+  const runningRows: Row[][] = [],
+    repliedRows: Row[][] = [],
+    newRows: Row[][] = [],
+    otherRows: Row[][] = [];
   for (const issue of [...issues].sort((a: any, b: any) => a.number - b.number)) {
     const n: number = issue.number;
     const j = jobs.get(n);
@@ -938,10 +1206,17 @@ function cmdQueue(): void {
       if (problem) otherRows.push(["wait", n, "-", "-", `issue: ${problem}`]);
       else newRows.push(["new", n, "-", "-", issue.title]);
     } else if (j.stage === "needs-info") {
-      if (repliedSinceQuestion(fetchIssue(n))) repliedRows.push(["resume", n, j.id, j.stage, "author replied"]);
+      if (repliedSinceQuestion(fetchIssue(n)))
+        repliedRows.push(["resume", n, j.id, j.stage, "author replied"]);
       else otherRows.push(["wait", n, j.id, j.stage, "waiting for the author"]);
     } else if (j.stage === "needs-human") {
-      otherRows.push(["wait", n, j.id, j.stage, j.pr ? `merge PR #${j.pr}, or give feedback` : "give feedback"]);
+      otherRows.push([
+        "wait",
+        n,
+        j.id,
+        j.stage,
+        j.pr ? `merge PR #${j.pr}, or give feedback` : "give feedback",
+      ]);
     } else if (j.stage === "rejected") {
       otherRows.push(["skip", n, j.id, j.stage, `rejected; delete factory/jobs/${j.id} to retry`]);
     } else if (j.stage === "merged") {
@@ -952,17 +1227,34 @@ function cmdQueue(): void {
   }
   for (const [n, j] of [...jobs.entries()].sort((a, b) => a[0] - b[0])) {
     if (!openNumbers.has(n) && !TERMINAL.has(j.stage) && !WAITING.has(j.stage)) {
-      otherRows.push(["skip", n, j.id, j.stage, `issue is closed or no longer labeled ${LABELS.queue}`]);
+      otherRows.push([
+        "skip",
+        n,
+        j.id,
+        j.stage,
+        `issue is closed or no longer labeled ${LABELS.queue}`,
+      ]);
     }
   }
   // Merged jobs drift reviews wait for: a spawned reporter is resumed, never respawned.
-  const drift: Row[][] = [...jobs.entries()].sort((a, b) => a[0] - b[0])
+  const drift: Row[][] = [...jobs.entries()]
+    .sort((a, b) => a[0] - b[0])
     .filter(([, j]) => j.stage === "merged" && ((j.egm ?? {}).drift ?? {}).status === "pending")
-    .map(([n, j]) => ["drift", n, j.id, "merged", `drift review ${j.runs?.drift ? "running" : "pending"}`]);
+    .map(([n, j]) => [
+      "drift",
+      n,
+      j.id,
+      "merged",
+      `drift review ${j.runs?.drift ? "running" : "pending"}`,
+    ]);
   // Jobs already in a running stage hold a slot whether or not an agent is on them.
   let slots = CONCURRENCY - running([...jobs.values()]).length;
   const rows = [...runningRows, ...drift.filter((r) => String(r[4]).endsWith("running"))];
-  for (const row of [...repliedRows, ...newRows, ...drift.filter((r) => String(r[4]).endsWith("pending"))]) {
+  for (const row of [
+    ...repliedRows,
+    ...newRows,
+    ...drift.filter((r) => String(r[4]).endsWith("pending")),
+  ]) {
     if (slots > 0) {
       rows.push(row);
       slots -= 1;
@@ -1000,20 +1292,34 @@ function cmdMerge(job: Job): void {
   const checks = join(rd, "checks.md");
   const head = git(job, ["rev-parse", "HEAD"]).stdout.trim();
   const h: Record<string, string> = existsSync(checks) ? header(checks) : {};
-  if (h.GATE === "PASS" && h.COMMIT === head && !git(job, ["status", "--porcelain"]).stdout.trim()) {
-    writeFileSync(join(rd, "merge-checks.md"),
-      `GATE: PASS\nCOMMIT: ${head}\n\n## Summary\n- Round gate reused: merging origin/${BASE} added nothing, `
-      + `so this is the commit round-${job.round}/checks.md gated (checks.sh not run again)\n`);
-    console.log(`${job.id}: gate reused: origin/${BASE} added nothing, so round-${job.round}/checks.md passed on ${head.slice(0, 7)}, the commit at HEAD`);
+  if (
+    h.GATE === "PASS" &&
+    h.COMMIT === head &&
+    !git(job, ["status", "--porcelain"]).stdout.trim()
+  ) {
+    writeFileSync(
+      join(rd, "merge-checks.md"),
+      `GATE: PASS\nCOMMIT: ${head}\n\n## Summary\n- Round gate reused: merging origin/${BASE} added nothing, ` +
+        `so this is the commit round-${job.round}/checks.md gated (checks.sh not run again)\n`,
+    );
+    console.log(
+      `${job.id}: gate reused: origin/${BASE} added nothing, so round-${job.round}/checks.md passed on ${head.slice(0, 7)}, the commit at HEAD`,
+    );
   } else {
-    const gate = spawnSync(join(BIN, "gate"), [job.id, "--merge"], { encoding: "utf8", maxBuffer: 1 << 30 });
+    const gate = spawnSync(join(BIN, "gate"), [job.id, "--merge"], {
+      encoding: "utf8",
+      maxBuffer: 1 << 30,
+    });
     if (gate.status !== 0) {
-      return fail(`The gate failed after syncing with ${BASE}. See round-${job.round}/merge-checks.md.\n\n${(gate.stdout ?? "").trim()}`);
+      return fail(
+        `The gate failed after syncing with ${BASE}. See round-${job.round}/merge-checks.md.\n\n${(gate.stdout ?? "").trim()}`,
+      );
     }
   }
   try {
     git(job, ["push", "origin", job.branch]);
-    if (ghJson("pr", "view", String(job.pr), "--json", "isDraft").isDraft) gh("pr", "ready", String(job.pr));
+    if (ghJson("pr", "view", String(job.pr), "--json", "isDraft").isDraft)
+      gh("pr", "ready", String(job.pr));
     gh("pr", "merge", String(job.pr), `--${CONFIG.merge_method}`);
   } catch (e) {
     if (e instanceof Refused) return fail(`The merge failed:\n\n\`\`\`\n${e.message}\n\`\`\``);
@@ -1030,7 +1336,10 @@ function cmdFeedback(job: Job, text: string): void {
   if (!text.trim()) die("no feedback on stdin");
   const d = jobDir(job.id);
   const k = readdirSync(d).filter((n) => /^feedback-.*\.md$/.test(n)).length + 1;
-  writeFileSync(join(d, `feedback-${k}.md`), `# Feedback ${k}\n\nFrom @${operator()} after the job escalated.\n\n${text.trim()}\n`);
+  writeFileSync(
+    join(d, `feedback-${k}.md`),
+    `# Feedback ${k}\n\nFrom @${operator()} after the job escalated.\n\n${text.trim()}\n`,
+  );
   save(advance(sync(job)[0], "build"));
   console.log(`${job.id}: feedback-${k}.md, round ${job.round}`);
 }
@@ -1038,13 +1347,17 @@ function cmdFeedback(job: Job, text: string): void {
 function cmdReject(job: Job, text: string): void {
   if (!WAITING.has(job.stage)) die(`${job.id} is in ${job.stage}, not needs-info or needs-human`);
   if (!text.trim()) die("no reason on stdin");
-  writeFileSync(join(jobDir(job.id), "rejection.md"), `REJECTED\n\nBy @${operator()} while the job was ${job.stage}.\n\n${text.trim()}\n`);
+  writeFileSync(
+    join(jobDir(job.id), "rejection.md"),
+    `REJECTED\n\nBy @${operator()} while the job was ${job.stage}.\n\n${text.trim()}\n`,
+  );
   save(advance(sync(job)[0], "rejected"));
   console.log(`${job.id}: rejected`);
 }
 
 function cmdAgents(job: Job, spec: string): void {
-  if (job.stage !== "intake" || (job.intake ?? {}).decision !== "ACCEPT") die(`${job.id}: route only an intake job that intake ACCEPTed`);
+  if (job.stage !== "intake" || (job.intake ?? {}).decision !== "ACCEPT")
+    die(`${job.id}: route only an intake job that intake ACCEPTed`);
   const parsed = JSON.parse(spec);
   const egm = parsed.egm;
   delete parsed.egm;
@@ -1077,10 +1390,35 @@ function roleSteps(job: Job, role: string): Record<string, string | null> {
 // ---- EGM commands ----------------------------------------------------------
 
 // What the lens never reads, whatever the config says: lockfiles by basename, binary extensions.
-const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock"]);
-const BINARY_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "ico", "pdf", "woff", "woff2", "ttf", "otf", "eot",
-  "zip", "gz", "tgz", "tar", "mp4", "mov", "webm"]);
-const unreadable = (path: string) => LOCKFILES.has(basename(path)) || BINARY_EXTENSIONS.has(extname(path).slice(1).toLowerCase());
+const LOCKFILES = new Set([
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+]);
+const BINARY_EXTENSIONS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "ico",
+  "pdf",
+  "woff",
+  "woff2",
+  "ttf",
+  "otf",
+  "eot",
+  "zip",
+  "gz",
+  "tgz",
+  "tar",
+  "mp4",
+  "mov",
+  "webm",
+]);
+const unreadable = (path: string) =>
+  LOCKFILES.has(basename(path)) || BINARY_EXTENSIONS.has(extname(path).slice(1).toLowerCase());
 
 /** `egm.lens_exclude` as the globs a changed path is matched against, relative to the worktree root, as
  * `protected_paths` are (fnmatch, so `*` also crosses `/`). An item that isn't a string is skipped, a
@@ -1089,7 +1427,10 @@ const unreadable = (path: string) => LOCKFILES.has(basename(path)) || BINARY_EXT
  * the value. */
 function lensExcludes(): string[] {
   const globs = egmConfig().lens_exclude;
-  return (Array.isArray(globs) ? globs : []).filter((g) => typeof g === "string").map((g) => g.replace(/^\//, "")).filter(Boolean);
+  return (Array.isArray(globs) ? globs : [])
+    .filter((g) => typeof g === "string")
+    .map((g) => g.replace(/^\//, ""))
+    .filter(Boolean);
 }
 
 /** The branch diff as the lens may read it: the changed paths that are left, in git's order, and the
@@ -1120,7 +1461,9 @@ function lensDiff(job: Job): { paths: string[]; patch: string } {
     if (from !== null && !leftOut(from)) inPatch.push(from);
     inPatch.push(path);
   }
-  const patch = inPatch.length ? git(job, ["diff", range, ...inPatch.map((p) => `:(literal)${p}`)]).stdout : "";
+  const patch = inPatch.length
+    ? git(job, ["diff", range, ...inPatch.map((p) => `:(literal)${p}`)]).stdout
+    : "";
   return { paths, patch };
 }
 
@@ -1136,7 +1479,11 @@ function egmPlan(job: Job, kind: string): Record<string, any> {
   // A lean spec pass has no reading list: its reviewers read the spec alone, whatever `egm.context` holds.
   const lean = kind === "spec" && specReview(job).mode === "lean";
   const context: string[] = lean ? [] : [join(d, "issue.md"), join(d, "intake.md")];
-  let reviewers_: string[], standards: Record<string, string>, target: string, out: string, semantic: string;
+  let reviewers_: string[],
+    standards: Record<string, string>,
+    target: string,
+    out: string,
+    semantic: string;
   let diff: ReturnType<typeof lensDiff> | null = null;
   if (kind === "spec") {
     const off = specPassOff(job);
@@ -1145,18 +1492,25 @@ function egmPlan(job: Job, kind: string): Record<string, any> {
     const review = specReview(job);
     reviewers_ = review.reviewers;
     // The standards of the reviewers that run, as the review kind keeps them: `{}` when none has one.
-    standards = Object.fromEntries(Object.entries(specCfg.standards ?? {}).filter(([r]) => !lean || reviewers_.includes(r))) as Record<string, string>;
+    standards = Object.fromEntries(
+      Object.entries(specCfg.standards ?? {}).filter(([r]) => !lean || reviewers_.includes(r)),
+    ) as Record<string, string>;
     target = join(d, "spec.md");
     out = `spec-goldfish-${passFiles(job).length + 1}.md`;
     semantic = `This is the spec a builder will implement from, not an implementation plan; it must not name files. Code root for every relative path: ${worktree}.`;
   } else {
     require_(job.round > 0, `${job.id}: no round yet; route happens before the review stage`);
     const personas: string[] | undefined = job.egm?.review_personas;
-    require_(personas && personas.length, `${job.id}: no goldfish lens is routed (egm.code_review in config.json)`);
+    require_(
+      personas && personas.length,
+      `${job.id}: no goldfish lens is routed (egm.code_review in config.json)`,
+    );
     require_(existsSync(join(d, "build.md")), `${job.id}: build.md is missing`);
     reviewers_ = personas;
     const all = (cfg.spec ?? {}).standards ?? {};
-    standards = Object.fromEntries(Object.entries(all).filter(([r]) => personas.includes(r))) as Record<string, string>;
+    standards = Object.fromEntries(
+      Object.entries(all).filter(([r]) => personas.includes(r)),
+    ) as Record<string, string>;
     target = join(d, "build.md");
     out = "review-goldfish.md";
     const patch = join(roundDir(job), "diff.patch");
@@ -1170,8 +1524,16 @@ function egmPlan(job: Job, kind: string): Record<string, any> {
     context.push(...((cfg.context ?? []) as string[]).map((c) => join(worktree, c)));
   }
   if (diff) context.push(...diff.paths.map((f) => join(worktree, f)));
-  const plan: Record<string, any> = { reviewers: reviewers_, targetFile: target, semanticTarget: semantic,
-    goldfishContext: context.filter((p) => existsSync(p)), standards, mode: "review", outputFileName: out, slug: job.id };
+  const plan: Record<string, any> = {
+    reviewers: reviewers_,
+    targetFile: target,
+    semanticTarget: semantic,
+    goldfishContext: context.filter((p) => existsSync(p)),
+    standards,
+    mode: "review",
+    outputFileName: out,
+    slug: job.id,
+  };
   const thinking = lean ? leanThinking() : egmThinking();
   if (thinking !== null) plan.thinking = thinking;
   return plan;
@@ -1200,19 +1562,38 @@ function egmImport(job: Job, kind: string, src: string): void {
   if (kind === "spec") {
     dst = join(jobDir(job.id), "egm", `spec-${passFiles(job).length + 1}.md`);
     lines = [goldfish];
-    if (parsed) lines.push("REVIEWERS: " + parsed.reviewers.map((r) => `${r.reviewer} (${r.status})`).join(", "));
-    lines.push("", "## Summary", "", detail,
+    if (parsed)
+      lines.push(
+        "REVIEWERS: " + parsed.reviewers.map((r) => `${r.reviewer} (${r.status})`).join(", "),
+      );
+    lines.push(
+      "",
+      "## Summary",
+      "",
+      detail,
       "- The spec-writer resolves this report and writes egm/spec-resolve.md; `job advance <id> build` refuses until the spec sub-step is done.",
-      "- Details under ## Report.");
+      "- Details under ## Report.",
+    );
     mkdirSync(dirname(dst), { recursive: true });
   } else {
     require_(job.round > 0, `${job.id}: no round yet`);
     dst = join(roundDir(job), "review-goldfish.md");
     const changes = parsed === null || parsed.tally.Blocker > 0;
-    const why = changes ? (parsed === null ? "the report could not be tallied" : "the report has a Blocker") : "no Blocker; Major findings are the builder's judgment";
-    lines = [`VERDICT: ${changes ? "CHANGES" : "PASS"}`, goldfish, "", "## Summary", "", detail,
+    const why = changes
+      ? parsed === null
+        ? "the report could not be tallied"
+        : "the report has a Blocker"
+      : "no Blocker; Major findings are the builder's judgment";
+    lines = [
+      `VERDICT: ${changes ? "CHANGES" : "PASS"}`,
+      goldfish,
+      "",
+      "## Summary",
+      "",
+      detail,
       `- ${changes ? "CHANGES" : "PASS"}: ${why}. The builder addresses Blocker and Major findings; \`Severity: Nit\` items are optional.`,
-      "- Details under ## Report."];
+      "- Details under ## Report.",
+    ];
   }
   try {
     renameSync(src, dst);
@@ -1234,15 +1615,26 @@ function egmSkip(job: Job, kind: string, reason: string): void {
   if (kind === "spec") {
     dst = join(d, "egm", "spec-skipped.md");
     mkdirSync(dirname(dst), { recursive: true });
-    lines = ["GOLDFISH: skipped", "", "## Summary", "",
+    lines = [
+      "GOLDFISH: skipped",
+      "",
+      "## Summary",
+      "",
       `- The Goldfish spec review was skipped: ${reason.trim()}`,
-      "- The job continues without it; the approver reads this file."];
+      "- The job continues without it; the approver reads this file.",
+    ];
   } else {
     require_(job.round > 0, `${job.id}: no round yet`);
     dst = join(roundDir(job), "review-goldfish.md");
-    lines = ["VERDICT: PASS", "GOLDFISH: skipped", "", "## Summary", "",
+    lines = [
+      "VERDICT: PASS",
+      "GOLDFISH: skipped",
+      "",
+      "## Summary",
+      "",
       `- skipped: ${reason.trim()}`,
-      "- PASS so the round is not held on a lens that never ran; the approver decides whether that matters."];
+      "- PASS so the round is not held on a lens that never ran; the approver decides whether that matters.",
+    ];
   }
   writeFileSync(dst, lines.join("\n") + "\n");
   console.log(`${job.id}: ${relative(REPO, dst)} (${firstLine(dst)})`);
@@ -1272,8 +1664,12 @@ function markMerged(job: Job): void {
  * file one issue however many times the review is re-run. */
 function findingsFingerprint(report: string): string {
   const body = report.replace(/^## Summary\n[\s\S]*?(?=^## |(?![\s\S]))/m, "");
-  const bullets = splitlines(body).filter((l) => l.trimStart().startsWith("- ")).map((l) => l.trim());
-  return bullets.length ? createHash("sha256").update(bullets.join("\n"), "utf8").digest("hex").slice(0, 12) : "none";
+  const bullets = splitlines(body)
+    .filter((l) => l.trimStart().startsWith("- "))
+    .map((l) => l.trim());
+  return bullets.length
+    ? createHash("sha256").update(bullets.join("\n"), "utf8").digest("hex").slice(0, 12)
+    : "none";
 }
 
 function cmdDrift(args: string[]): void {
@@ -1302,7 +1698,10 @@ function cmdDrift(args: string[]): void {
 }
 
 function driftOne(job: Job, request: boolean, cfg: Record<string, any>): void {
-  if (job.stage !== "merged") throw new Refused(`in ${job.stage}, not merged: drift is checked against the base after the merge`);
+  if (job.stage !== "merged")
+    throw new Refused(
+      `in ${job.stage}, not merged: drift is checked against the base after the merge`,
+    );
   const d = jobDir(job.id);
   const drift = ((job.egm ??= {}).drift ??= {});
   if (request) {
@@ -1310,11 +1709,16 @@ function driftOne(job: Job, request: boolean, cfg: Record<string, any>): void {
     drift.status = "pending";
     delete job.runs.drift;
     save(job);
-    console.log(`${job.id}: drift review requested (spec.md against origin/${BASE}); spawn drift-reporter`);
+    console.log(
+      `${job.id}: drift review requested (spec.md against origin/${BASE}); spawn drift-reporter`,
+    );
     return;
   }
   const report = join(d, "egm", "drift.md");
-  if (!existsSync(report)) throw new Refused("no egm/drift.md; run `job drift <job> --request`, then spawn drift-reporter");
+  if (!existsSync(report))
+    throw new Refused(
+      "no egm/drift.md; run `job drift <job> --request`, then spawn drift-reporter",
+    );
   const body = readFileSync(report, "utf8");
   const m = /^DRIFT:\s*(\d+) findings$/.exec(firstLine(report) ?? "");
   const fingerprint = findingsFingerprint(body);
@@ -1331,9 +1735,21 @@ function driftOne(job: Job, request: boolean, cfg: Record<string, any>): void {
     return;
   }
   const pr = job.pr_url ? `\n\nPR: ${job.pr_url}` : "";
-  const url = gh("issue", "create", "--label", cfg.issue_label ?? "factory:drift", "--title", `Drift in ${job.id}: ${m[1]} findings`,
-    "--body", body.trim() + pr).trim();
-  Object.assign(drift, { status: "done", issue: Number(url.replace(/\/$/, "").split("/").at(-1)), fingerprint });
+  const url = gh(
+    "issue",
+    "create",
+    "--label",
+    cfg.issue_label ?? "factory:drift",
+    "--title",
+    `Drift in ${job.id}: ${m[1]} findings`,
+    "--body",
+    body.trim() + pr,
+  ).trim();
+  Object.assign(drift, {
+    status: "done",
+    issue: Number(url.replace(/\/$/, "").split("/").at(-1)),
+    fingerprint,
+  });
   save(job);
   console.log(`${job.id}: drift issue #${drift.issue} (${m[1]} findings)`);
 }
@@ -1354,9 +1770,11 @@ function cmdSpawn(job: Job, role: string): void {
   /** Print the `model` to pass for each step of a role; `inherit` means pass none, shown with
    * the session's model it resolves to. For the builder, say whether to resume its last run. */
   for (const [step, setting] of Object.entries(roleSteps(job, role))) {
-    if (setting === null) die(`${job.id}: config.json has no model for ${step}; run factory/bin/job check`);
+    if (setting === null)
+      die(`${job.id}: config.json has no model for ${step}; run factory/bin/job check`);
     let line = `${step} ${setting}`;
-    if (setting === "inherit" && resolveInherit(setting)) line += ` (this session: ${resolveInherit(setting)})`;
+    if (setting === "inherit" && resolveInherit(setting))
+      line += ` (this session: ${resolveInherit(setting)})`;
     console.log(line);
   }
   if (role === "builder") console.log("resume " + resumeBuilder(job));
@@ -1388,13 +1806,18 @@ function shortModel(setting: string): string {
 /** The distinct settings of a job's steps, in step order: what was asked for. */
 function jobModels(job: Job): string[] {
   const agents = job.agents ?? {};
-  const settings: unknown[] = [...BASE_ROLES.map((step) => agents[step]), ...Object.values(agents.reviewers ?? {})];
+  const settings: unknown[] = [
+    ...BASE_ROLES.map((step) => agents[step]),
+    ...Object.values(agents.reviewers ?? {}),
+  ];
   return [...new Set(settings.filter((s): s is string => typeof s === "string"))];
 }
 
 function cmdSummary(args: string[]): void {
   const jobs = args.length ? args.map((a) => resolve(a)) : allJobs();
-  const rows: Row[][] = [["job", "issue", "stage", "round", "pr", "models", "cost", "tokens", "time", "report"]];
+  const rows: Row[][] = [
+    ["job", "issue", "stage", "round", "pr", "models", "cost", "tokens", "time", "report"],
+  ];
   let children = 0; // the child sessions' tokens over every job
   const shared = new Map<string, Tokens>(); // every orchestrator entry attributed to a job, each key once
   for (const j of jobs) {
@@ -1402,18 +1825,32 @@ function cmdSummary(args: string[]): void {
     const child = Object.values(tokens.models).reduce((sum, t) => sum + tokenTotal(t), 0);
     children += child;
     for (const [key, t] of tokens.entries) shared.set(key, t);
-    rows.push([j.id, `#${j.issue}`, j.stage, String(j.round), j.pr ? `#${j.pr}` : "-",
-      jobModels(j).map(shortModel).join(", ") || "-", `$${money(j.cost_usd)}`, child + tokenTotal(tokens.orchestrator), elapsed(j), reportColumn(j.report)]);
+    rows.push([
+      j.id,
+      `#${j.issue}`,
+      j.stage,
+      String(j.round),
+      j.pr ? `#${j.pr}` : "-",
+      jobModels(j).map(shortModel).join(", ") || "-",
+      `$${money(j.cost_usd)}`,
+      child + tokenTotal(tokens.orchestrator),
+      elapsed(j),
+      reportColumn(j.report),
+    ]);
   }
   printTable(rows);
   const orchestrator = [...shared.values()].reduce((sum, t) => sum + tokenTotal(t), 0);
-  console.log(`total $${money(jobs.reduce((sum, j) => sum + j.cost_usd, 0))} (as priced by pi, factory agents only), ${children + orchestrator} tokens (children and orchestrator)`);
+  console.log(
+    `total $${money(jobs.reduce((sum, j) => sum + j.cost_usd, 0))} (as priced by pi, factory agents only), ${children + orchestrator} tokens (children and orchestrator)`,
+  );
   const spend: Record<string, number> = {};
   for (const j of jobs) {
-    for (const [model, usd] of Object.entries(j.model_spend ?? {})) spend[model] = round2((spend[model] ?? 0) + (usd as number));
+    for (const [model, usd] of Object.entries(j.model_spend ?? {}))
+      spend[model] = round2((spend[model] ?? 0) + (usd as number));
   }
   const ordered = Object.entries(spend).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-  if (ordered.length) console.log("models: " + ordered.map(([m, u]) => `${m} $${money(u)}`).join(", "));
+  if (ordered.length)
+    console.log("models: " + ordered.map(([m, u]) => `${m} $${money(u)}`).join(", "));
 }
 
 /** `job show <job>`: the tokens per model and the orchestrator's own, from a `sync` for display only
@@ -1422,16 +1859,28 @@ function cmdSummary(args: string[]): void {
  * --no-session`, so no session file exists to count. */
 function cmdShow(job: Job): void {
   const [, tokens] = sync(job); // for display only; the orchestrator owns the saved state
-  console.log(`${job.id}: ${job.stage} round ${job.round}, $${money(job.cost_usd)} as priced by pi (children only)`);
+  console.log(
+    `${job.id}: ${job.stage} round ${job.round}, $${money(job.cost_usd)} as priced by pi (children only)`,
+  );
   const off = specPassOff(job);
   if (off) console.log(`Spec review: off; ${off}`);
   else {
     const review = specReview(job);
-    console.log(`Spec review: ${review.mode} (${review.source}); reviewers: ${review.reviewers.join(", ")}`);
+    console.log(
+      `Spec review: ${review.mode} (${review.source}); reviewers: ${review.reviewers.join(", ")}`,
+    );
   }
   const rows: Row[][] = [["tokens", "model", "in", "cache", "out", "calls"]];
-  for (const [model, t] of Object.entries(tokens.models)) rows.push(["Tokens", model, t.in, t.cache, t.out, t.calls]);
-  rows.push(["Tokens (orchestrator)", "-", tokens.orchestrator.in, tokens.orchestrator.cache, tokens.orchestrator.out, tokens.orchestrator.calls]);
+  for (const [model, t] of Object.entries(tokens.models))
+    rows.push(["Tokens", model, t.in, t.cache, t.out, t.calls]);
+  rows.push([
+    "Tokens (orchestrator)",
+    "-",
+    tokens.orchestrator.in,
+    tokens.orchestrator.cache,
+    tokens.orchestrator.out,
+    tokens.orchestrator.calls,
+  ]);
   printTable(rows);
   // After `sync`, `egm.spec.passes` and `egm.review` are what `egmSync` read from the job's files.
   if (job.egm.spec.passes.length || Object.keys(job.egm.review).length) {
@@ -1454,9 +1903,11 @@ function cmdReport(job: Job): void {
  * invalid or stale. --auto takes the stages from config.json `reports` (off when
  * missing or empty); job ids narrow the sweep. Prints nothing when nothing is due. */
 function cmdReportPending(auto: boolean, args: string[]): void {
-  const stages: string[] = auto ? CONFIG.reports ?? [] : REPORT_STAGES;
+  const stages: string[] = auto ? (CONFIG.reports ?? []) : REPORT_STAGES;
   const only = new Set(args.map((a) => resolve(a).id));
-  const todo = allJobs().filter((job) => stages.includes(job.stage) && (!only.size || only.has(job.id)) && reportDue(job));
+  const todo = allJobs().filter(
+    (job) => stages.includes(job.stage) && (!only.size || only.has(job.id)) && reportDue(job),
+  );
   if (!todo.length) return;
   const [contract] = designContract();
   for (let job of todo) {
@@ -1471,14 +1922,25 @@ function cmdReportPending(auto: boolean, args: string[]): void {
 function cmdReportRun(): void {
   const [contract] = designContract();
   const jobs = allJobs().map((j) => sync(j)[0]); // for display only
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
   mkdirSync(join(JOBS, "_runs"), { recursive: true });
   const path = join(JOBS, "_runs", `run-${stamp}.html`);
   const rows: string[][] = [];
   for (const j of [...jobs].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const valid = j.report && !("invalid" in j.report) && !j.report.stale;
-    rows.push([esc(j.id), alink(j.issue_url, `#${j.issue}`), esc(j.stage), esc(j.round), j.pr ? alink(j.pr_url, `#${j.pr}`) : "-",
-      esc(`$${money(j.cost_usd ?? 0)}`), esc(elapsed(j)), valid ? alink(`../${j.id}/report.html`, "report") : "-"]);
+    rows.push([
+      esc(j.id),
+      alink(j.issue_url, `#${j.issue}`),
+      esc(j.stage),
+      esc(j.round),
+      j.pr ? alink(j.pr_url, `#${j.pr}`) : "-",
+      esc(`$${money(j.cost_usd ?? 0)}`),
+      esc(elapsed(j)),
+      valid ? alink(`../${j.id}/report.html`, "report") : "-",
+    ]);
   }
   const waiting = jobs.filter((j) => WAITING.has(j.stage));
   const date = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -1493,8 +1955,19 @@ function cmdReportRun(): void {
     "  </article>",
     "</div>",
   ].join("\n");
-  writeFileSync(path, skeleton(contract, `Factory run ${date}`, `${jobs.length} jobs`, "Every job on the board", body));
-  console.log(`${path} | facts: ${jobs.length} jobs, ${waiting.length} waiting on a human, $${money(jobs.reduce((sum, j) => sum + (j.cost_usd ?? 0), 0))}`);
+  writeFileSync(
+    path,
+    skeleton(
+      contract,
+      `Factory run ${date}`,
+      `${jobs.length} jobs`,
+      "Every job on the board",
+      body,
+    ),
+  );
+  console.log(
+    `${path} | facts: ${jobs.length} jobs, ${waiting.length} waiting on a human, $${money(jobs.reduce((sum, j) => sum + (j.cost_usd ?? 0), 0))}`,
+  );
 }
 
 /** Validate a forged report or a run summary by its path: no job.json records a run summary. */
@@ -1519,13 +1992,28 @@ function cmdReportCheck(arg: string): void {
  * `adaptation pending:` line. */
 function cmdCheck(): void {
   const problems: string[] = [];
-  for (const key of ["concurrency", "max_rounds", "base_branch", "merge_method", "labels", "models", "routing", "surface_reviewers", "protected_paths", "ports"]) {
+  for (const key of [
+    "concurrency",
+    "max_rounds",
+    "base_branch",
+    "merge_method",
+    "labels",
+    "models",
+    "routing",
+    "surface_reviewers",
+    "protected_paths",
+    "ports",
+  ]) {
     if (!(key in CONFIG)) problems.push(`config.json is missing ${key}`);
   }
   problems.push(...modelProblems());
   const bad: string[] = (CONFIG.reports ?? []).filter((s: string) => !REPORT_STAGES.includes(s));
-  if (bad.length) problems.push(`config.json reports has ${bad.map(repr).join(", ")}: only ${REPORT_STAGES.join(", ")}`);
-  if (!["merge", "squash", "rebase"].includes(CONFIG.merge_method)) problems.push("config.json merge_method must be merge, squash or rebase");
+  if (bad.length)
+    problems.push(
+      `config.json reports has ${bad.map(repr).join(", ")}: only ${REPORT_STAGES.join(", ")}`,
+    );
+  if (!["merge", "squash", "rebase"].includes(CONFIG.merge_method))
+    problems.push("config.json merge_method must be merge, squash or rebase");
   problems.push(...specRisksProblems());
   problems.push(...specReauditOnProblems());
   problems.push(...lensExcludeProblems());
@@ -1534,7 +2022,10 @@ function cmdCheck(): void {
 
   // Optional: absent, every routed reviewer of a round is spawned at once (skills/factory/SKILL.md, review).
   const perBatch = CONFIG.reviewers_per_batch;
-  if ("reviewers_per_batch" in CONFIG && !(typeof perBatch === "number" && Number.isInteger(perBatch) && perBatch >= 1)) {
+  if (
+    "reviewers_per_batch" in CONFIG &&
+    !(typeof perBatch === "number" && Number.isInteger(perBatch) && perBatch >= 1)
+  ) {
     problems.push(`config.json reviewers_per_batch: ${repr(perBatch)} isn't a positive integer`);
   }
   if (!problems.length) console.log("config.json ok");
@@ -1542,17 +2033,24 @@ function cmdCheck(): void {
   const settings = allSettings();
   const explicit = settings.filter(([, , v]) => v !== "inherit" && validModel(v));
   const inherit = settings.filter(([, , v]) => v === "inherit").length;
-  let available: string[] | null = null, note: string | null = null;
+  let available: string[] | null = null,
+    note: string | null = null;
   if (explicit.length) {
     [available, note] = liveModels();
     if (available !== null) problems.push(...liveProblems(available));
   }
   if (!problems.length) {
     const off = Object.keys(CONFIG.surface_reviewers ?? {}).filter(surfaceOff);
-    console.log((explicit.length && available === null ? `models unchecked (${note})` : `models ok (${explicit.length} checked with pi, ${inherit} inherit)`) + (off.length ? `; ${off.join(", ")} surface off in this project` : ""));
+    console.log(
+      (explicit.length && available === null
+        ? `models unchecked (${note})`
+        : `models ok (${explicit.length} checked with pi, ${inherit} inherit)`) +
+        (off.length ? `; ${off.join(", ")} surface off in this project` : ""),
+    );
   }
 
-  if (!existsSync(join(FACTORY, "project.md"))) problems.push("factory/project.md is missing: the agents read their project notes from it");
+  if (!existsSync(join(FACTORY, "project.md")))
+    problems.push("factory/project.md is missing: the agents read their project notes from it");
   if (!problems.length) console.log("project.md ok");
 
   for (const f of ["checks.sh", "bin/job", "bin/gate", "bin/route"]) {
@@ -1563,8 +2061,17 @@ function cmdCheck(): void {
   problems.push(...dashboardProblems());
   if (!problems.length) console.log("dashboard ok");
 
-  const ignored = run(["git", "check-ignore", "factory/jobs/x", ".worktrees/x", "factory/egm/x"], REPO, false).stdout.split(/\s+/).filter(Boolean);
-  if (ignored.sort().join(",") !== [".worktrees/x", "factory/egm/x", "factory/jobs/x"].sort().join(",")) {
+  const ignored = run(
+    ["git", "check-ignore", "factory/jobs/x", ".worktrees/x", "factory/egm/x"],
+    REPO,
+    false,
+  )
+    .stdout.split(/\s+/)
+    .filter(Boolean);
+  if (
+    ignored.sort().join(",") !==
+    [".worktrees/x", "factory/egm/x", "factory/jobs/x"].sort().join(",")
+  ) {
     problems.push("factory/jobs/, factory/egm/ and .worktrees/ must be gitignored");
   }
   if (!problems.length) console.log("gitignore ok");
@@ -1573,18 +2080,27 @@ function cmdCheck(): void {
   // Informational, never a problem, and printed when that line is not: egm_goldfish takes no
   // `thinking` argument until nsanta/pi-elephant-goldfish#1 lands, so until then the key does nothing.
   // Each key names itself: the full pass reads `egm.thinking`, a lean pass `egm.spec.lean.thinking` first.
-  for (const [key, thinking] of [["egm.thinking", egmThinking()], ["egm.spec.lean.thinking", specLeanThinking()]] as Array<[string, string | null]>) {
-    if (thinking !== null) console.log(`${key} is \`${thinking}\`: the installed pi-elephant-goldfish must accept a thinking argument (nsanta/pi-elephant-goldfish#1) or the key does nothing`);
+  for (const [key, thinking] of [
+    ["egm.thinking", egmThinking()],
+    ["egm.spec.lean.thinking", specLeanThinking()],
+  ] as Array<[string, string | null]>) {
+    if (thinking !== null)
+      console.log(
+        `${key} is \`${thinking}\`: the installed pi-elephant-goldfish must accept a thinking argument (nsanta/pi-elephant-goldfish#1) or the key does nothing`,
+      );
   }
 
   // The scripts match the configured labels by name: one missing on GitHub is an empty queue.
   const wanted = configuredLabels();
   const labels = repoLabels();
   if (labels.names === null) {
-    console.log(`warning: labels couldn't be verified (${labels.why}); the gh label create commands are in the factory-install skill`);
+    console.log(
+      `warning: labels couldn't be verified (${labels.why}); the gh label create commands are in the factory-install skill`,
+    );
   } else {
     for (const name of wanted) {
-      if (!labels.names.includes(name)) problems.push(`label \`${name}\` is missing on GitHub: ${labelCreate(name)}`);
+      if (!labels.names.includes(name))
+        problems.push(`label \`${name}\` is missing on GitHub: ${labelCreate(name)}`);
     }
     if (!problems.length) console.log(`labels ok (${wanted.length} present)`);
   }
@@ -1596,13 +2112,19 @@ function cmdCheck(): void {
   // A setting that differs from the repo may be the project's choice: a warning, never a problem.
   const [view, why] = repoView();
   if (view === null) {
-    console.log(`warning: base_branch and merge_method couldn't be checked (${why}): run \`gh auth login\` or compare them with the repo by hand`);
+    console.log(
+      `warning: base_branch and merge_method couldn't be checked (${why}): run \`gh auth login\` or compare them with the repo by hand`,
+    );
   } else {
     if (typeof CONFIG.base_branch === "string" && CONFIG.base_branch !== view.base) {
-      console.log(`warning: config.json base_branch is \`${CONFIG.base_branch}\` but the repo's default branch is \`${view.base}\`; set it in factory/config.json unless jobs should branch from ${CONFIG.base_branch}`);
+      console.log(
+        `warning: config.json base_branch is \`${CONFIG.base_branch}\` but the repo's default branch is \`${view.base}\`; set it in factory/config.json unless jobs should branch from ${CONFIG.base_branch}`,
+      );
     }
     if (typeof CONFIG.merge_method === "string" && !view.allowed.includes(CONFIG.merge_method)) {
-      console.log(`warning: config.json merge_method is \`${CONFIG.merge_method}\` but the repo allows ${view.allowed.join(", ")}; set it in factory/config.json`);
+      console.log(
+        `warning: config.json merge_method is \`${CONFIG.merge_method}\` but the repo allows ${view.allowed.join(", ")}; set it in factory/config.json`,
+      );
     }
   }
 
@@ -1613,9 +2135,13 @@ function cmdCheck(): void {
   if (text !== null && m && Number(m[1]) >= 2 && text.includes(KIT)) {
     console.log(`reports ok (artifacts/_template.html, contract v${m[1]})`);
   } else if (text !== null) {
-    console.log("reports off: artifacts/_template.html has no Document Kit; delete it and run /factory-install");
+    console.log(
+      "reports off: artifacts/_template.html has no Document Kit; delete it and run /factory-install",
+    );
   } else {
-    console.log("reports off: artifacts/_template.html is missing; /factory-install bootstraps it when pi-artifact-forger is installed");
+    console.log(
+      "reports off: artifacts/_template.html is missing; /factory-install bootstraps it when pi-artifact-forger is installed",
+    );
   }
   if (problems.length) die(problems.join("\n"));
 }
@@ -1636,18 +2162,27 @@ function executable(path: string): boolean {
 function dashboardProblems(): string[] {
   const dir = join(FACTORY, "dashboard");
   const index = join(dir, "index.html");
-  if (!existsSync(index)) return ["factory/dashboard/index.html is missing: run /factory-install to copy the dashboard's bundle"];
+  if (!existsSync(index))
+    return [
+      "factory/dashboard/index.html is missing: run /factory-install to copy the dashboard's bundle",
+    ];
   const out: string[] = [];
-  const missing = (file: string) => `factory/${relative(FACTORY, file)} is missing: run /factory-install to copy the dashboard's bundle`;
+  const missing = (file: string) =>
+    `factory/${relative(FACTORY, file)} is missing: run /factory-install to copy the dashboard's bundle`;
   const check = (ref: string, from: string): void => {
     if (ref.startsWith("data:") || /^[a-z]+:/i.test(ref)) return;
     const file = ref.startsWith("/") ? join(dir, ref.slice(1)) : resolvePath(dirname(from), ref);
-    if (!file.startsWith(dir + "/") || !existsSync(file) || !statSync(file).isFile()) out.push(missing(file));
+    if (!file.startsWith(dir + "/") || !existsSync(file) || !statSync(file).isFile())
+      out.push(missing(file));
     else if (file.endsWith(".css")) {
-      for (const [, url] of readFileSync(file, "utf8").matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) check(url, file);
+      for (const [, url] of readFileSync(file, "utf8").matchAll(
+        /url\(\s*['"]?([^'")]+)['"]?\s*\)/g,
+      ))
+        check(url, file);
     }
   };
-  for (const [, ref] of readFileSync(index, "utf8").matchAll(/(?:src|href)\s*=\s*"([^"]*)"/g)) check(ref, index);
+  for (const [, ref] of readFileSync(index, "utf8").matchAll(/(?:src|href)\s*=\s*"([^"]*)"/g))
+    check(ref, index);
   return out;
 }
 
@@ -1659,8 +2194,14 @@ const PACKAGE_LABELS: Record<string, [string, string]> = {
   "factory:needs-info": ["FBCA04", "The factory asked the author a question"],
   "factory:needs-human": ["D93F0B", "The factory needs a human decision on the PR"],
   "factory:drift": ["0E8A16", "Design drift found after a factory job merged"],
-  "factory:lean": ["C5DEF5", "Run the lean spec Goldfish pass, whatever intake or the project default say"],
-  "factory:full": ["1D76DB", "Run the full spec Goldfish pass, whatever intake or the project default say"],
+  "factory:lean": [
+    "C5DEF5",
+    "Run the lean spec Goldfish pass, whatever intake or the project default say",
+  ],
+  "factory:full": [
+    "1D76DB",
+    "Run the full spec Goldfish pass, whatever intake or the project default say",
+  ],
 };
 /** The line the template's checks.sh ends with; a project's own script doesn't have it. */
 const CHECKS_PLACEHOLDER = "factory/checks.sh has no checks yet";
@@ -1669,26 +2210,51 @@ const CHECKS_PLACEHOLDER = "factory/checks.sh has no checks yet";
  * drift label whenever the `egm` section exists (`/factory drift` works on demand), then the two spec
  * pass labels when the project configures them. */
 function configuredLabels(): string[] {
-  const names = [LABELS?.queue, LABELS?.needs_info, LABELS?.needs_human].filter((name): name is string => typeof name === "string");
-  const pass = [LABELS?.lean, LABELS?.full].filter((name): name is string => typeof name === "string");
-  return Object.keys(egmConfig()).length ? [...names, egmConfig().drift.issue_label ?? "factory:drift", ...pass] : [...names, ...pass];
+  const names = [LABELS?.queue, LABELS?.needs_info, LABELS?.needs_human].filter(
+    (name): name is string => typeof name === "string",
+  );
+  const pass = [LABELS?.lean, LABELS?.full].filter(
+    (name): name is string => typeof name === "string",
+  );
+  return Object.keys(egmConfig()).length
+    ? [...names, egmConfig().drift.issue_label ?? "factory:drift", ...pass]
+    : [...names, ...pass];
 }
 
 /** The command that adds a missing label: the package's own for its six, the bare name for a renamed one. */
 function labelCreate(name: string): string {
   const known = Object.hasOwn(PACKAGE_LABELS, name) ? PACKAGE_LABELS[name] : undefined;
-  return known ? `gh label create ${name} --color ${known[0]} --description "${known[1]}"` : `gh label create ${name}`;
+  return known
+    ? `gh label create ${name} --color ${known[0]} --description "${known[1]}"`
+    : `gh label create ${name}`;
 }
 
 /** `gh <args>`, read-only: its stdout, or why gh couldn't answer (missing, non-zero exit, timeout). */
 function ghRead(...args: string[]): [string | null, string | null] {
-  const res = spawnSync("gh", args, { cwd: REPO, encoding: "utf8", timeout: GH_TIMEOUT * 1000, stdio: ["ignore", "pipe", "pipe"] });
+  const res = spawnSync("gh", args, {
+    cwd: REPO,
+    encoding: "utf8",
+    timeout: GH_TIMEOUT * 1000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   if (res.error) {
-    return [null, (res.error as { code?: string }).code === "ETIMEDOUT" ? `gh ${args.slice(0, 2).join(" ")} timed out after ${GH_TIMEOUT}s` : "gh not found on PATH"];
+    return [
+      null,
+      (res.error as { code?: string }).code === "ETIMEDOUT"
+        ? `gh ${args.slice(0, 2).join(" ")} timed out after ${GH_TIMEOUT}s`
+        : "gh not found on PATH",
+    ];
   }
   if (res.status !== 0) {
-    const why = ((res.stderr || res.stdout) ?? "").replace(/\r\n?/g, "\n").trim().split("\n").filter((l) => l);
-    return [null, `gh ${args.slice(0, 2).join(" ")} exited ${res.status}${why.length ? ": " + why[0] : ""}`];
+    const why = ((res.stderr || res.stdout) ?? "")
+      .replace(/\r\n?/g, "\n")
+      .trim()
+      .split("\n")
+      .filter((l) => l);
+    return [
+      null,
+      `gh ${args.slice(0, 2).join(" ")} exited ${res.status}${why.length ? ": " + why[0] : ""}`,
+    ];
   }
   return [res.stdout ?? "", null];
 }
@@ -1706,12 +2272,22 @@ function repoLabels(): { names: string[] | null; why: string | null } {
 
 /** What `gh repo view` says: the repo's default branch and the merge methods it allows, or why gh couldn't answer. */
 function repoView(): [{ base: string; allowed: string[] } | null, string | null] {
-  const [out, why] = ghRead("repo", "view", "--json", "defaultBranchRef,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed");
+  const [out, why] = ghRead(
+    "repo",
+    "view",
+    "--json",
+    "defaultBranchRef,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed",
+  );
   if (out === null) return [null, why];
   try {
     const v = JSON.parse(out);
-    const allowed = [v.mergeCommitAllowed && "merge", v.squashMergeAllowed && "squash", v.rebaseMergeAllowed && "rebase"].filter((m): m is string => Boolean(m));
-    if (typeof v.defaultBranchRef?.name !== "string" || !v.defaultBranchRef.name || !allowed.length) return [null, "gh repo view says the repo has no default branch or no merge method"];
+    const allowed = [
+      v.mergeCommitAllowed && "merge",
+      v.squashMergeAllowed && "squash",
+      v.rebaseMergeAllowed && "rebase",
+    ].filter((m): m is string => Boolean(m));
+    if (typeof v.defaultBranchRef?.name !== "string" || !v.defaultBranchRef.name || !allowed.length)
+      return [null, "gh repo view says the repo has no default branch or no merge method"];
     return [{ base: v.defaultBranchRef.name, allowed }, null];
   } catch {
     return [null, "gh repo view printed nothing parsable"];
@@ -1725,18 +2301,29 @@ function adaptationProblems(): string[] {
   const out: string[] = [];
   const checks = join(FACTORY, "checks.sh");
   if (existsSync(checks) && readFileSync(checks, "utf8").includes(CHECKS_PLACEHOLDER)) {
-    out.push("adaptation pending: factory/checks.sh is still the template; fill in this project's checks (the factory-install skill, step 1)");
+    out.push(
+      "adaptation pending: factory/checks.sh is still the template; fill in this project's checks (the factory-install skill, step 1)",
+    );
   }
   const notes = join(FACTORY, "project.md");
   if (existsSync(notes)) {
     for (const title of placeholderSections(readFileSync(notes, "utf8"))) {
-      out.push(`adaptation pending: factory/project.md: the section \`## ${title}\` holds only the template's placeholder comment; fill it in or delete it (the factory-install skill, step 2)`);
+      out.push(
+        `adaptation pending: factory/project.md: the section \`## ${title}\` holds only the template's placeholder comment; fill it in or delete it (the factory-install skill, step 2)`,
+      );
     }
   }
   // EGM writes its reports under the directory AGENTS.md names; without the
   // line they land in the repo root.
-  if (egmAnyOn() && !["AGENTS.md", "CLAUDE.md"].some((f) => existsSync(join(REPO, f)) && MARKER_LINE.test(readFileSync(join(REPO, f), "utf8")))) {
-    out.push('adaptation pending: neither AGENTS.md nor CLAUDE.md has an "EGM artifact directory:" line; the factory-install skill, step 4 adds it');
+  if (
+    egmAnyOn() &&
+    !["AGENTS.md", "CLAUDE.md"].some(
+      (f) => existsSync(join(REPO, f)) && MARKER_LINE.test(readFileSync(join(REPO, f), "utf8")),
+    )
+  ) {
+    out.push(
+      'adaptation pending: neither AGENTS.md nor CLAUDE.md has an "EGM artifact directory:" line; the factory-install skill, step 4 adds it',
+    );
   }
   return out;
 }
@@ -1744,9 +2331,11 @@ function adaptationProblems(): string[] {
 /** The `## ` sections of factory/project.md whose body is one HTML comment and nothing else: the template's placeholders. */
 function placeholderSections(text: string): string[] {
   const out: string[] = [];
-  let title: string | null = null, body = "";
+  let title: string | null = null,
+    body = "";
   const flush = () => {
-    if (title !== null && /<!--/.test(body) && !body.replace(/<!--[\s\S]*?-->/g, "").trim()) out.push(title);
+    if (title !== null && /<!--/.test(body) && !body.replace(/<!--[\s\S]*?-->/g, "").trim())
+      out.push(title);
   };
   for (const line of splitlines(text)) {
     const m = /^## (.*)$/.exec(line);
@@ -1771,15 +2360,24 @@ function cmdModels(args: string[]): void {
       let status: string;
       if (off) status = "off (no such surface in this project)";
       else if (absent) status = "missing";
-      else if (value === "inherit") status = resolveInherit(value) ? `resolves to ${resolveInherit(value)}` : "this session's model";
+      else if (value === "inherit")
+        status = resolveInherit(value)
+          ? `resolves to ${resolveInherit(value)}`
+          : "this session's model";
       else if (!validModel(value)) status = "isn't inherit or provider/id";
       else if (available === null) status = "unchecked";
       else {
         const [provider, modelId] = parseModel(value);
         if (available.includes(`${provider}/${modelId}`)) status = "ok";
-        else status = `not available: ${unavailable(value, available)[0]} (closest: ${unavailable(value, available)[1]})`;
+        else
+          status = `not available: ${unavailable(value, available)[0]} (closest: ${unavailable(value, available)[1]})`;
       }
-      rows.push([step, tier ?? "-", off ? "-" : typeof value === "string" ? value : JSON.stringify(value), status]);
+      rows.push([
+        step,
+        tier ?? "-",
+        off ? "-" : typeof value === "string" ? value : JSON.stringify(value),
+        status,
+      ]);
     }
     printTable(rows);
     if (available === null) console.log(`models unchecked: ${note}`);
@@ -1806,7 +2404,8 @@ function cmdModelsSet(args: string[]): void {
   }
   if (rest[0] !== "set" || rest.length !== 3) die(usage);
   const [step, value] = rest.slice(1);
-  if (!STEP_NAMES.includes(step)) die(`unknown step ${repr(step)}; one of: ${STEP_NAMES.join(", ")}`);
+  if (!STEP_NAMES.includes(step))
+    die(`unknown step ${repr(step)}; one of: ${STEP_NAMES.join(", ")}`);
   if (step === "code") {
     if (tier === null) die("code needs --tier low|medium|high");
     if (!TIERS.includes(tier)) die(`unknown tier ${repr(tier)}; one of: ${TIERS.join(", ")}`);
@@ -1816,14 +2415,19 @@ function cmdModelsSet(args: string[]): void {
   if (!isSetting(value)) die(`${repr(value)} isn't inherit or provider/id`);
   const surface = stepSurface(step);
   if (surface !== null && surfaceOff(surface)) {
-    const steps = STEPS.filter(([, , p]) => p[0] === "surface_reviewers" && p[1] === surface).map(([s]) => s);
-    die(`config.json surface_reviewers.${surface} is off ({}): this project has no ${surface} surface, so no job gets a ${steps.join(" or ")} reviewer. To turn it back on, write both settings there by hand (${steps.map((s) => `"${s}": "inherit"`).join(", ")}), then run factory/bin/job check`);
+    const steps = STEPS.filter(([, , p]) => p[0] === "surface_reviewers" && p[1] === surface).map(
+      ([s]) => s,
+    );
+    die(
+      `config.json surface_reviewers.${surface} is off ({}): this project has no ${surface} surface, so no job gets a ${steps.join(" or ")} reviewer. To turn it back on, write both settings there by hand (${steps.map((s) => `"${s}": "inherit"`).join(", ")}), then run factory/bin/job check`,
+    );
   }
   const path = settingPath(step, tier)!;
   let node: Record<string, any> = CONFIG;
   for (const key of path.slice(0, -1)) {
-    if (node === null || typeof node !== "object" || Array.isArray(node)) die(`config.json ${path.slice(0, -1).join(".")} isn't an object; fix it by hand`);
-    node = (node[key] ??= {});
+    if (node === null || typeof node !== "object" || Array.isArray(node))
+      die(`config.json ${path.slice(0, -1).join(".")} isn't an object; fix it by hand`);
+    node = node[key] ??= {};
   }
   node[path.at(-1)!] = value;
   const configFile = join(FACTORY, "config.json");
@@ -1835,7 +2439,10 @@ function cmdModelsSet(args: string[]): void {
     const [available, note] = liveModels();
     const [provider, modelId] = parseModel(value);
     if (available === null) console.log(`models unchecked (${note})`);
-    else if (!available.includes(`${provider}/${modelId}`)) console.log(`warning: ${value} isn't in pi --list-models; closest: ${unavailable(value, available)[1]}`);
+    else if (!available.includes(`${provider}/${modelId}`))
+      console.log(
+        `warning: ${value} isn't in pi --list-models; closest: ${unavailable(value, available)[1]}`,
+      );
   }
 }
 
@@ -1891,7 +2498,8 @@ function main(argv: string[]): void {
   try {
     if (cmd === "queue" && !args.length) cmdQueue();
     else if (cmd === "create" && args.length === 1 && /^\d+$/.test(args[0])) cmdCreate(args[0]);
-    else if (cmd === "issue" && args[0] === "check" && args.length === 2 && /^\d+$/.test(args[1])) cmdIssueCheck(args[1]);
+    else if (cmd === "issue" && args[0] === "check" && args.length === 2 && /^\d+$/.test(args[1]))
+      cmdIssueCheck(args[1]);
     else if (cmd === "advance" && args.length === 2) {
       const job = advance(sync(resolve(args[0]))[0], args[1]);
       save(sync(job)[0]);
@@ -1900,33 +2508,46 @@ function main(argv: string[]): void {
     else if (cmd === "feedback" && args.length === 1) cmdFeedback(resolve(args[0]), stdin());
     else if (cmd === "reject" && args.length === 1) cmdReject(resolve(args[0]), stdin());
     else if (cmd === "agents" && args.length === 2) cmdAgents(sync(resolve(args[0]))[0], args[1]);
-    else if (cmd === "run" && args.length === 3) cmdRun(sync(resolve(args[0]))[0], args[1], args[2]);
+    else if (cmd === "run" && args.length === 3)
+      cmdRun(sync(resolve(args[0]))[0], args[1], args[2]);
     else if (cmd === "spawn" && args.length === 2) cmdSpawn(sync(resolve(args[0]))[0], args[1]);
     else if (cmd === "sync" && args.length === 1) {
       const [job] = sync(resolve(args[0]));
       save(job);
-      const reviews = Object.entries(job.reviews ?? {}).map(([k, v]) => `${k}:${v}`).join(" ");
+      const reviews = Object.entries(job.reviews ?? {})
+        .map(([k, v]) => `${k}:${v}`)
+        .join(" ");
       const step = (job.egm?.spec ?? {}).step ?? "off";
       // Only the `review` step names the pass's shape: the mode and where it was chosen.
       const review = step === "review" ? specReview(job) : null;
-      const egm = step !== "off" ? ` egm ${step}${review ? ` (${review.mode}, ${review.source})` : ""}` : "";
+      const egm =
+        step !== "off" ? ` egm ${step}${review ? ` (${review.mode}, ${review.source})` : ""}` : "";
       let report = "";
       if (job.report !== null) {
         report = " report " + reportColumn(job.report);
         if (job.report && "invalid" in job.report) report += `: ${job.report.invalid}`;
       }
-      console.log(`${job.id}: ${job.stage} round ${job.round} gate ${job.gate || "-"} ${reviews}${egm}${report}`.trimEnd());
-    } else if (cmd === "egm" && args.length >= 3) cmdEgm(args[0], args[1], args[2], ...args.slice(3));
+      console.log(
+        `${job.id}: ${job.stage} round ${job.round} gate ${job.gate || "-"} ${reviews}${egm}${report}`.trimEnd(),
+      );
+    } else if (cmd === "egm" && args.length >= 3)
+      cmdEgm(args[0], args[1], args[2], ...args.slice(3));
     else if (cmd === "egm-config" && !args.length) console.log(JSON.stringify(egmConfig()));
     else if (cmd === "drift") cmdDrift(args);
     else if (cmd === "show" && args.length === 1) cmdShow(resolve(args[0]));
     else if (cmd === "summary") cmdSummary(args);
     else if (cmd === "check" && !args.length) cmdCheck();
     else if (cmd === "models") cmdModels(args);
-    else if (cmd === "report" && args[0] === "--pending") cmdReportPending(args.slice(1).includes("--auto"), args.slice(1).filter((a) => a !== "--auto"));
+    else if (cmd === "report" && args[0] === "--pending")
+      cmdReportPending(
+        args.slice(1).includes("--auto"),
+        args.slice(1).filter((a) => a !== "--auto"),
+      );
     else if (cmd === "report" && args.length === 1 && args[0] === "--run") cmdReportRun();
-    else if (cmd === "report" && args[0] === "--check" && args.length === 2) cmdReportCheck(args[1]);
-    else if (cmd === "report" && args.length === 1 && !args[0].startsWith("-")) cmdReport(sync(resolve(args[0]))[0]);
+    else if (cmd === "report" && args[0] === "--check" && args.length === 2)
+      cmdReportCheck(args[1]);
+    else if (cmd === "report" && args.length === 1 && !args[0].startsWith("-"))
+      cmdReport(sync(resolve(args[0]))[0]);
     else die(`bad arguments: ${argv.join(" ")}\n\n${USAGE}`);
   } catch (e) {
     if (e instanceof Refused) die(e.message);
